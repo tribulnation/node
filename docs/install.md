@@ -1,0 +1,211 @@
+# Install
+
+## Requirements
+
+- A machine running **Ubuntu 24.04** with at least **1 GB of RAM** (a small cloud VM works).
+  You need root access (`sudo`).
+- A **Tailscale account** (the free plan is enough). In the
+  [DNS settings](https://login.tailscale.com/admin/dns) of your tailnet, turn on
+  **MagicDNS** and **HTTPS Certificates**. The installer checks this and tells you if
+  one is off.
+- The computer you use the Terminal on must be in the same tailnet (install Tailscale
+  there and log in with the same account).
+
+## Run the installer
+
+On the machine:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/tribulnation/node.git && cd node && sudo ./install.sh
+```
+
+The script stops once to print a Tailscale login link. Open it in your browser and approve
+the machine. At the end it prints your node's address, for example
+`https://my-vm.tailnet-name.ts.net`.
+
+### What you will see
+
+The installer works in 14 numbered steps (11 with `--no-tailscale`) and prints how long each
+took. While a step runs, a line shows the seconds so far and the latest thing it is doing
+(the package being downloaded, for example), so it is never quiet for more than about
+5 seconds. A typical run takes 1 to 3 minutes:
+
+```text
+Installing a Tribulnation node (engine 0.13.0) in 14 steps.
+Full log: /var/log/tn-install.log
+
+[1/14] Installing base packages (curl, ca-certificates)
+      already installed
+      done in 0 s
+
+[2/14] Creating system users tn-engine and tn-node
+      done in 0 s
+...
+[5/14] Installing the engine (tribulnation-engine 0.13.0)
+      downloading and installing tribulnation-engine 0.13.0 and its connectors… 5 s  Resolved 107 packages in 1.11s
+      done in 9 s
+...
+[13/14] Logging this machine in to your tailnet
+
+      Open this link in your browser and approve this machine:
+
+        https://login.tailscale.com/a/...
+
+      waiting for you to approve this machine in the browser… 25 s
+```
+
+- **On a new machine it may first wait for Ubuntu's automatic updates.** Right after the
+  first boot, Ubuntu installs security updates in the background and holds the package
+  manager for a few minutes. The installer then shows
+  `Waiting for Ubuntu's automatic updates to finish (normal on a new machine)… 45 s` and
+  goes on by itself once they are done (it gives up after 30 minutes and says what to check).
+- **In a terminal** the progress line updates in place. **Without one** (cloud-init, `ssh`
+  without `-t`, output piped to a file) it prints plain lines instead, one every 5 seconds
+  while a step runs, and repeats the Tailscale login link once a minute while it waits.
+- **The full output** of every command goes to `/var/log/tn-install.log` (readable by root
+  only; auth keys are never written to it). If a step fails, the installer names the step,
+  prints the last 20 lines of the log and its path.
+
+Options:
+
+| Option                   | Meaning                                                                 |
+|--------------------------|-------------------------------------------------------------------------|
+| `--engine-version X.Y.Z` | Engine version to install (default: the version this release was tested with). |
+| `--origin URL`           | A web page allowed to use the node from the browser (`https://host[:port]`, no path). Repeat it for several. It replaces the default list, so list the Terminal too: `--origin https://app.tribulnation.com --origin https://other.example`. Later runs without `--origin` keep your list; to go back to the default, run again with `--origin https://app.tribulnation.com`. |
+| `--no-tailscale`         | Skip Tailscale (for testing; the node is then reachable only from the machine itself). |
+| `--tailscale-authkey-file PATH` | Log in to the tailnet with an auth key read from this file instead of the login link (see [Automation](#automation)). |
+| `--hostname NAME`        | The machine's name on your tailnet (`NAME.<tailnet>.ts.net`). Default: the machine's hostname, except a default one (`localhost`, as on a rebuilt Linode, `localhost.localdomain`, `ubuntu`, `debian`, empty): then `tn-node`, and the OS hostname is set to `tn-node` too. If the name is taken in your tailnet, Tailscale adds `-1`; the address printed at the end is the real one. |
+| `--owner-login LOGIN`    | The Tailscale login of the node's owner (`you@example.com`, `you@github`). Default: the login that approved the machine; needed for a tagged machine (see [Who is the owner](access.md#who-is-the-owner)). Later runs keep it. |
+| `--tailscale-userspace`  | Run `tailscaled` with its own userspace network stack. Chosen automatically when `/dev/net/tun` is missing (most containers). |
+
+### Automation
+
+To install without anyone at the keyboard (a provisioning script, a test machine), create an
+[auth key](https://login.tailscale.com/admin/settings/keys) in the Tailscale admin console
+(for throwaway machines: **Ephemeral** and **Pre-approved**, so the machine leaves the tailnet
+on its own once it goes offline), save it in a file only root can read, and pass the file:
+
+```bash
+sudo install -m 600 /dev/null /root/ts-authkey && sudo nano /root/ts-authkey   # paste tskey-...
+sudo ./install.sh --tailscale-authkey-file /root/ts-authkey --hostname my-node
+```
+
+The installer refuses a key file that others can read (`chmod 600` it), never prints the key,
+and hands it to `tailscale up --auth-key=file:PATH`, so it does not appear in the process list
+either. If there is no `--tailscale-authkey-file`, a `TS_AUTHKEY` environment variable is used
+instead (`sudo --preserve-env=TS_AUTHKEY ./install.sh`; it goes through a temporary 0600 file,
+deleted right after). If the key is wrong, expired, revoked or a one-off key already used,
+the script stops with an error. When the machine is already logged in, the key is not used
+(`--hostname` is still applied). Without a key the login link stays the default.
+
+Containers usually have no `/dev/net/tun`. The installer then sets
+`FLAGS="--tun=userspace-networking"` in `/etc/default/tailscaled`: Tailscale runs its own
+network stack, and `tailscale serve` still publishes `tn-node` on the tailnet over HTTPS.
+(With `/dev/net/tun` and the `NET_ADMIN` capability, the normal mode works too.)
+
+### What the installer does
+
+1. Installs `curl` if it is missing (waiting first if Ubuntu's automatic updates hold the
+   package manager), then creates two system users, `tn-engine` and `tn-node`, with no
+   login shell.
+2. Downloads a pinned version of [uv](https://docs.astral.sh/uv/) and checks its SHA-256.
+3. Installs a pinned Python and the pinned engine version with pinned exchange connectors
+   (Hyperliquid, dYdX, Aster, Lighter, EVEDEX: `tribulnation-sdk[aster,lighter,evedex,...]`)
+   in `/opt/tn/engine-<version>-<id>` (linked as `/opt/tn/engine`), and `tn-node` in
+   `/opt/tn/node`. The libraries they depend on are not locked: each install takes the
+   newest versions their version ranges allow on PyPI that day.
+4. Writes the engine config to `/var/lib/tn-engine/engine.toml` (only the first time),
+   `/etc/tn-engine/credentials.env` for secrets (owned by root, readable by the
+   `tn-engine` group, mode 640; loaded by `tn-engine.service`), and the `tn-node` config to
+   `/etc/tn-node/node.toml`. On a node set up before this file existed, it moves the
+   secrets from `/var/lib/tn-engine/.env` into it and leaves `.env` empty.
+5. Installs the systemd units `tn-engine`, `tn-node`, `tn-ctl.service` and `tn-ctl.path`,
+   reloads systemd, enables `tn-ctl.path` (the root helper for account changes, see
+   [Exchange accounts](accounts.md)), then starts `tn-engine` and `tn-node` and
+   waits until the engine reports healthy.
+6. Installs Tailscale from its official apt repository (userspace networking when there is
+   no `/dev/net/tun`), runs `tailscale up` (the login link, or the auth key), checks MagicDNS
+   and HTTPS, then runs
+   `tailscale serve --bg --https=443 http://127.0.0.1:8795` so that `tn-node` is
+   published on your tailnet with a real HTTPS certificate, and fetches that certificate
+   right away (`tailscale cert`) so the first request is fast. It writes the tailnet name
+   into `node.toml` (`tailscale_dns_name`, the fallback for `/status` when tailscaled does
+   not answer) and checks that `GET /status` reports it.
+
+Running the script again is safe: it keeps your engine config and data, restarts the
+engine only when its version changes, and always restarts `tn-node` (a second or two
+without the node; the engine keeps running).
+
+The engine starts empty: no exchange accounts and no strategies. Add accounts from the
+Terminal (see [Exchange accounts](accounts.md)); accounts you write in `engine.toml`
+by hand keep working and are listed too.
+
+systemd allows the engine 10 starts in 30 minutes (crash restarts and manual restarts
+both count), then stops trying so a crash loop does not run forever. If
+`systemctl status tn-engine` shows `start-limit-hit`, fix the cause and run:
+
+```bash
+sudo systemctl reset-failed tn-engine && sudo systemctl start tn-engine
+```
+
+## Connect it in the Terminal
+
+1. Open the Terminal and go to `/execution`.
+2. Add a node and paste the address the installer printed (`https://<machine>.<tailnet>.ts.net`).
+3. The page checks `GET /status` on your node from your browser and shows the engine state.
+
+## Check that it runs
+
+```bash
+systemctl status tn-engine tn-node       # both should be "active (running)"
+journalctl -u tn-engine -f               # engine logs
+journalctl -u tn-node -f                 # gatekeeper logs
+tn node status                           # the node's /status, from the machine
+curl https://<machine>.<tailnet>.ts.net/status   # from any device on your tailnet
+```
+
+`/status` returns the node and engine versions, whether the engine is healthy, uptime,
+and the machine's tailnet name.
+
+Tailscale node keys expire after about 180 days by default, and the machine then drops off
+your tailnet until you log it in again. To avoid that, open the
+[Machines page](https://login.tailscale.com/admin/machines), pick the machine and choose
+**Disable key expiry**.
+
+## Update
+
+```bash
+cd node && git pull && sudo ./install.sh --engine-version X.Y.Z
+```
+
+The new engine goes into its own folder, the engine restarts on it, and the old folder is
+removed. On stop, the engine cancels its open orders (it has up to 75 seconds). If the new
+version cannot be installed (for example, it does not exist), the script stops with an
+error and the old engine keeps running untouched.
+
+## Uninstall
+
+```bash
+sudo ./uninstall.sh           # removes the services and programs, keeps /var/lib/tn-engine
+sudo ./uninstall.sh --purge   # also deletes the engine config, secrets and database
+```
+
+Tailscale stays installed. To remove the machine from your tailnet too:
+`sudo tailscale logout && sudo apt-get remove -y tailscale`.
+
+## Files
+
+| Path                               | What                                       |
+|------------------------------------|--------------------------------------------|
+| `/var/lib/tn-engine/engine.toml`   | Engine config (yours to edit; not overwritten) |
+| `/etc/tn-engine/credentials.env`   | Engine secrets, root:tn-engine, mode 640 (`EnvironmentFile=` of `tn-engine.service`) |
+| `/var/lib/tn-engine/.env`          | Empty (older nodes kept secrets here; moved to `credentials.env`) |
+| `/var/lib/tn-engine/engine.db`     | Engine state and logs                      |
+| `/var/lib/tn-engine/engine.metrics.db` | Engine metrics                         |
+| `/var/lib/tn-engine/.cache/`       | Cache files of the engine and its libraries |
+| `/var/lib/tn-node/tokens.json`     | API tokens, hashed (tn-node only, mode 600) |
+| `/etc/tn-node/node.toml`           | `tn-node` config, no secrets (rewritten by the installer) |
+| `/etc/systemd/system/tn-*`         | The systemd units (`tn-engine`, `tn-node`, `tn-ctl.service`, `tn-ctl.path`) |
+| `/opt/tn/`                         | uv, Python, the engine and `tn-node`       |
+| `/var/log/tn-install.log`          | Full output of every installer run, root only |

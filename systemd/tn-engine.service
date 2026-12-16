@@ -1,0 +1,68 @@
+# The Tribulnation engine, installed by install.sh. Listens on 127.0.0.1:3121 only;
+# tn-node is the only way in from outside.
+#
+# Stop: SIGTERM, then each task's shutdown() cancels its orders within --shutdown-timeout;
+# the launcher stops the manager, then the gateway, each up to --shutdown-timeout, so
+# TimeoutStopSec covers both plus margin before systemd sends SIGKILL.
+#
+# Crash restarts back off from 5 s up to 5 min. More than 10 starts within 30 min (manual
+# restarts count too) and systemd gives up (the unit goes "failed"), so a crash loop stops
+# instead of re-quoting forever. After fixing the cause:
+#   systemctl reset-failed tn-engine && systemctl start tn-engine
+[Unit]
+Description=Tribulnation engine
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=1800
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=tn-engine
+Group=tn-engine
+WorkingDirectory=/var/lib/tn-engine
+Environment=PYTHONUNBUFFERED=1 HOME=/var/lib/tn-engine
+# Exchange-account secrets, written by tn-ctl (root:tn-engine 0640). engine.toml refers to
+# them as "$NAME". The leading "-": the engine still starts when the file is missing.
+EnvironmentFile=-/etc/tn-engine/credentials.env
+ExecStart=/opt/tn/engine/bin/python -m tribulnation.engine.cli start --config /var/lib/tn-engine/engine.toml --shutdown-timeout 30.0
+Restart=always
+RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=300
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=75
+
+StateDirectory=tn-engine
+StateDirectoryMode=0700
+RuntimeDirectory=tn-engine
+RuntimeDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tn-engine
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# The engine talks to exchanges, so outbound internet stays open; cloud metadata does not.
+IPAddressDeny=169.254.169.254
+
+[Install]
+WantedBy=multi-user.target

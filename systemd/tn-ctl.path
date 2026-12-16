@@ -1,0 +1,11 @@
+# tn-ctl.path, installed by install.sh: starts tn-ctl.service whenever tn-node queues a
+# request (an account change or an engine restart) in its own state directory.
+[Unit]
+Description=Watch for tn-node account and engine-restart requests
+
+[Path]
+PathExistsGlob=/var/lib/tn-node/requests/*.json
+Unit=tn-ctl.service
+
+[Install]
+WantedBy=multi-user.target

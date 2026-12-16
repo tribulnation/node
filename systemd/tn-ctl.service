@@ -1,0 +1,49 @@
+# tn-ctl, installed by install.sh: the only privileged piece. Started by tn-ctl.path, it
+# reads tn-node's queued requests, validates them, stages account changes, and on a restart
+# request writes the engine's account blocks, restarts tn-engine and rolls back if the
+# engine does not come up healthy. tn-node itself stays unprivileged (no sudo, no polkit,
+# no access to the engine's files); see src/tribulnation/node/ctl.py.
+#
+# Root is needed to write /var/lib/tn-engine (tn-engine's, 0700) and /etc/tn-engine (the
+# engine's credentials.env) and to restart tn-engine.
+# Everything else is fenced off: read-only system, writable only the engine's folders,
+# tn-node's request queue and its own state, loopback only (the engine's health check).
+[Unit]
+Description=Apply tn-node account changes and engine restarts
+After=tn-node.service
+# Each request starts this unit; several in a few seconds are normal (the default limit of
+# 5 starts per 10 s would make later requests fail).
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Root, with tn-node as group so /var/lib/tn-ctl is root:tn-node: tn-node reads the public
+# accounts.json and results; staged secrets in it are 0600 root.
+Group=tn-node
+ExecStart=/opt/tn/node/bin/tn-node ctl --config /etc/tn-node/node.toml
+TimeoutStartSec=900
+UMask=0077
+StateDirectory=tn-ctl
+StateDirectoryMode=0750
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tn-engine /etc/tn-engine /var/lib/tn-node
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost

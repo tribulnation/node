@@ -1,0 +1,45 @@
+# Tribulnation Node
+
+> Run the Tribulnation trading engine on your own Ubuntu machine, reachable only over your Tailscale network, and control it from the Terminal in your browser.
+
+The installer sets up the [engine](https://github.com/tribulnation/engine) (`tn-engine`), a small gatekeeper in front of it (`tn-node`), and [Tailscale](https://tailscale.com). The machine opens no ports to the internet: your browser talks to it directly over your tailnet, and Tribulnation's servers never connect to it. Only the requests the Terminal needs get through `tn-node`; scripts and AI agents use scoped tokens.
+
+## Requirements
+
+- Ubuntu 24.04 with at least 1 GB of RAM (a small cloud VM works) and `sudo`.
+- A Tailscale account (the free plan is enough) with **MagicDNS** and **HTTPS Certificates** turned on in its [DNS settings](https://login.tailscale.com/admin/dns).
+- The computer you use the Terminal on, logged in to the same tailnet.
+
+## Quick Start
+
+On the machine:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/tribulnation/node.git && cd node
+sudo ./install.sh
+```
+
+The installer stops once to print a Tailscale login link; open it and approve the machine. At the end it prints your node's address, for example `https://my-vm.tailnet-name.ts.net`. In the Terminal, go to `/execution`, add a node and paste that address.
+
+On the node, the commands are under `tn node` (the same `tn` launcher as `tn engine`):
+
+```bash
+tn node status                                         # versions, engine health, tailnet name
+sudo tn node token create --name my-agent --scope read # a token for a script or agent
+sudo tn node credentials list                          # exchange accounts and pending changes
+```
+
+`tn-node` is only the name of the service (its systemd unit, system user and folders, and the entry point the units run), not a command you type.
+
+## Documentation
+
+- [Overview](docs/index.md): what the node is and the three services it runs
+- [Install](docs/install.md): requirements, installer options, unattended installs, updating, uninstalling, files
+- [Exchange accounts](docs/accounts.md): adding venue accounts from the Terminal, the endpoints, `tn node credentials`
+- [Access](docs/access.md): routes, the owner, tokens and scopes, `tn node token`
+- [Security](docs/security.md): what is exposed, what `tn-node` refuses, how the services are separated
+- [Tailscale access rule](docs/acl.md): optionally isolate the node in a shared tailnet
+- [Development](docs/development.md): tests, CI and releases
+
+Early (0.x): routes, config files and installer options may still change between minor versions. Report bugs in the [issue tracker](https://github.com/tribulnation/node/issues) and security problems as described in [SECURITY.md](SECURITY.md). Licensed under [MIT](LICENSE).

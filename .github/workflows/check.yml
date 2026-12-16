@@ -1,0 +1,104 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+    outputs:
+      version:
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+# One run per workflow and PR (or branch): a new push cancels the PR's superseded run.
+# Called from release.yml, the group is `Release-<pr>`, which no other run shares.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Install Python dependencies
+        run: uv pip install '.[test]' build twine pyright ruff
+
+      # Validated against the `v*` tags rather than the base branch, so the first release
+      # (no tag yet) publishes the version the package was created with.
+      - id: package
+        name: Read version and validate release bump
+        env:
+          RELEASE_BRANCH: ${{ github.head_ref }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+          from packaging.version import Version
+
+          version = tomllib.loads(Path('pyproject.toml').read_text())['project']['version']
+          if os.environ['RELEASE_BRANCH'] == 'release/node':
+              tags = subprocess.check_output(['git', 'tag', '--list', 'v*'], text=True).split()
+              released = [Version(tag.removeprefix('v')) for tag in tags]
+              if released and Version(version) <= max(released):
+                  raise SystemExit(f'Release version {version} must exceed {max(released)}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\n')
+          PY
+
+      - name: Lint
+        run: |
+          ruff check --config ruff.toml src tests
+          ruff format --check --config ruff.toml src tests
+
+      - name: Check shell scripts
+        run: shellcheck -x install.sh uninstall.sh lib/progress.sh
+
+      - name: Type-check
+        run: pyright
+
+      - name: Run tests
+        run: pytest -q
+
+      - name: Build and validate distributions
+        run: |
+          python -m build --installer uv --outdir dist
+          python -m twine check --strict dist/*
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheel = next(Path('dist').glob('*.whl'))
+          with ZipFile(wheel) as package:
+              files = package.namelist()
+              assert 'tribulnation/node/py.typed' in files, 'py.typed missing from wheel'
+              assert 'tribulnation/node/cli.py' in files, 'package missing from wheel'
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/*
+          if-no-files-found: error

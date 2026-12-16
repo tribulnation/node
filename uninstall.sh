@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Remove a Tribulnation node installed by install.sh.
+#
+#   sudo ./uninstall.sh            keeps /var/lib/tn-engine, /etc/tn-engine and /var/lib/tn-ctl (config, secrets, database)
+#   sudo ./uninstall.sh --purge    deletes it too
+#
+# Tailscale itself stays installed and logged in, if it was installed.
+set -euo pipefail
+
+PURGE=0
+case "${1:-}" in
+  --purge) PURGE=1 ;;
+  "") ;;
+  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+[[ $EUID -eq 0 ]] || { echo "Error: run as root (sudo ./uninstall.sh)" >&2; exit 1; }
+
+if command -v tailscale >/dev/null; then
+  tailscale serve --https=443 off >/dev/null 2>&1 || true
+fi
+
+for unit in tn-ctl.path tn-ctl.service tn-node.service tn-engine.service; do
+  systemctl disable --now -q "$unit" 2>/dev/null || true
+  rm -f "/etc/systemd/system/$unit"
+done
+systemctl daemon-reload
+
+[[ "$(readlink /usr/local/bin/tn 2>/dev/null || true)" == /opt/tn/* ]] && rm -f /usr/local/bin/tn
+rm -rf /opt/tn /etc/tn-node /var/cache/tn-install /var/lib/tn-node
+
+if [[ $PURGE -eq 1 ]]; then
+  rm -rf /var/lib/tn-engine /etc/tn-engine /var/lib/tn-ctl
+  userdel tn-engine 2>/dev/null || true
+else
+  echo "Kept /var/lib/tn-engine, /etc/tn-engine and /var/lib/tn-ctl (engine config, secrets, staged accounts, database). Use --purge to delete them."
+fi
+userdel tn-node 2>/dev/null || true
+
+echo "Removed tn-node and tn-engine."
+if command -v tailscale >/dev/null; then
+  cat <<'MSG'
+Tailscale is still installed. To remove this machine from your tailnet as well:
+  sudo tailscale logout && sudo apt-get remove -y tailscale
+MSG
+fi
