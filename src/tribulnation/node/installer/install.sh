@@ -12,7 +12,7 @@ set -euo pipefail
 # This script ships inside the tribulnation-node package; `tn node install` runs it as root.
 # It installs tn-node $NODE_VERSION from PyPI into /opt/tn/node (keep NODE_VERSION equal to the
 # package version), or, with --node-source DIR, from a checkout (for contributors).
-NODE_VERSION="0.2.0"
+NODE_VERSION="0.2.1"
 ENGINE_VERSION="0.14.1"
 PYTHON_VERSION="3.12.15"
 # Exchange connectors installed next to the engine, pinned like the engine itself. The
