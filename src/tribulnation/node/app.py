@@ -122,13 +122,8 @@ class Door:
     values = headers.getlist('x-forwarded-for')
     if len(values) != 1 or self.self_addresses is None:
       return False
-    try:
-      ip = ipaddress.ip_address(values[0].strip())
-    except ValueError:
-      return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-      ip = ip.ipv4_mapped
-    if ip.is_loopback or ip.is_unspecified:
+    ip = _plain_address(values[0])
+    if ip is None or ip.is_loopback or ip.is_unspecified:
       return False
     own = await self.self_addresses()
     if not own:
@@ -237,6 +232,34 @@ class Door:
       scope = {**scope, 'path': path, 'raw_path': path.encode('latin-1')}
     scope = {**scope, 'tn.caller': caller}
     await self.app(scope, receive, out)
+
+
+_NAT64 = ipaddress.ip_network('64:ff9b::/96')
+_V4_COMPAT = ipaddress.ip_network('::/96')
+
+
+def _plain_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+  """``value`` as one plain address, with an IPv4 address written in IPv6 form (v4-mapped,
+  NAT64, v4-compatible, 6to4, Teredo) turned back into IPv4, so the node's own addresses
+  can't be spelled another way. None (refuse) for anything else, an IPv6 zone ID included:
+  tailscaled never sends one."""
+  try:
+    ip = ipaddress.ip_address(value.strip())
+  except ValueError:
+    return None
+  if not isinstance(ip, ipaddress.IPv6Address):
+    return ip
+  if ip.scope_id is not None:
+    return None
+  if ip.ipv4_mapped is not None:
+    return ip.ipv4_mapped
+  if ip in _NAT64 or (ip in _V4_COMPAT and int(ip) > 1):
+    return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+  if ip.sixtofour is not None:
+    return ip.sixtofour
+  if ip.teredo is not None:
+    return ip.teredo[1]
+  return ip
 
 
 TS_LOGIN_HEADER = 'tailscale-user-login'

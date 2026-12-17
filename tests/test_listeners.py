@@ -320,6 +320,14 @@ FROM_SELF = {
   'own IPv6': {'x-forwarded-for': 'fd7a:115c:a1e0::1'},
   'own IPv6, other spelling': {'x-forwarded-for': 'FD7A:115C:A1E0:0:0:0:0:1'},
   'own IPv4, v4-mapped': {'x-forwarded-for': '::ffff:100.64.0.1'},
+  'own IPv4, NAT64': {'x-forwarded-for': '64:ff9b::6440:1'},
+  'own IPv4, v4-compatible': {'x-forwarded-for': '::100.64.0.1'},
+  'own IPv4, 6to4': {'x-forwarded-for': '2002:6440:1::1'},
+  'own IPv4, Teredo': {'x-forwarded-for': '2001:0:4136:e378:8000:63bf:9bbf:fffe'},
+  'own IPv6, zone ID': {'x-forwarded-for': 'fd7a:115c:a1e0::1%lo'},
+  'own IPv6, encoded zone ID': {'x-forwarded-for': 'fd7a:115c:a1e0::1%25lo'},
+  'peer IPv6, zone ID': {'x-forwarded-for': 'fd7a:115c:a1e0::2%eth0'},
+  'loopback, NAT64': {'x-forwarded-for': '64:ff9b::7f00:1'},
   'no X-Forwarded-For': {'x-forwarded-for': None},
   'loopback': {'x-forwarded-for': '127.0.0.1'},
   'two values': {'x-forwarded-for': f'{PEER_IP}, 100.64.0.1'},
@@ -340,6 +348,17 @@ def test_owner_headers_from_the_node_itself_are_refused(parts, extra, method, pa
     r = c.request(method, path, headers=_with(OWNER_HEADERS, extra))
   assert r.status_code == 401, r.text
   assert [s for s in engine.seen if s['path'] != '/api/health'] == []
+
+
+@pytest.mark.parametrize(
+  'peer',
+  ['fd7a:115c:a1e0::2', 'FD7A:115C:A1E0:0:0:0:0:2', '::ffff:100.64.0.2', '100.100.1.7'],
+)
+def test_owner_from_another_device_in_any_spelling_is_the_owner(parts, peer):
+  app, _ = parts
+  h = _with(OWNER_HEADERS, {'x-forwarded-for': peer})
+  with TestClient(Listener(app, DOOR_SOCKET)) as c:
+    assert c.get('/node/tokens', headers=h).status_code == 200
 
 
 def test_two_forwarded_for_headers_are_refused(parts):
