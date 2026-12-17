@@ -34,6 +34,9 @@ UV_SHA256_aarch64="9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102
 DEFAULT_ORIGINS=("https://app.tribulnation.com")
 
 NODE_PORT=8795
+# tailscale serve's target: only root and tn-node can connect (tn-node.service makes its
+# folder). tn-node believes Tailscale-User-Login only on this socket, never on NODE_PORT.
+NODE_SOCKET=/run/tn-node/door.sock
 ENGINE_PORT=3121
 OPT=/opt/tn
 ENGINE_HOME=/var/lib/tn-engine
@@ -338,6 +341,7 @@ write_node_toml() {
 # tn-node config. install.sh rewrites it on every run (pass --origin to change origins).
 host = "127.0.0.1"
 port = $NODE_PORT
+door_socket = "$NODE_SOCKET"
 engine_url = "http://127.0.0.1:$ENGINE_PORT"
 engine_version = "$ENGINE_VERSION"
 $origins_line
@@ -400,10 +404,47 @@ fi
 
 # --- tailscale -------------------------------------------------------------------------
 
+ts_serve_proxies() {  # print every proxy target in `tailscale serve status --json`, one a line
+  tailscale serve status --json 2>/dev/null | "$OPT/node/bin/python" -I -c '
+import json, sys
+def walk(v):
+  if isinstance(v, dict):
+    for k, x in v.items():
+      if k == "Proxy" and isinstance(x, str):
+        print(x)
+      walk(x)
+  elif isinstance(v, list):
+    for x in v:
+      walk(x)
+try:
+  walk(json.load(sys.stdin))
+except ValueError:
+  pass
+'
+}
+ts_serve_targets_door() {  # 443 goes to the door socket and nothing goes to the old TCP target
+  local targets
+  targets="$(ts_serve_proxies)"
+  grep -qxF "unix:$NODE_SOCKET" <<<"$targets" &&
+    ! grep -qE "^http://(127\.0\.0\.1|localhost):$NODE_PORT/?\$" <<<"$targets"
+}
+
+# --no-tailscale on a machine an older install published 127.0.0.1:$NODE_PORT from: the owner
+# header no longer counts there, so move it to the door socket (nothing else changes).
+if [[ $WITH_TAILSCALE -eq 0 ]] && command -v tailscale >/dev/null && test -S "$NODE_SOCKET" &&
+   ts_serve_proxies | grep -qE "^http://(127\.0\.0\.1|localhost):$NODE_PORT/?\$"; then
+  if run "moving tailscale serve to tn-node's door socket…" \
+       tailscale serve --bg --https=443 "unix:$NODE_SOCKET"; then
+    say "      tailscale serve moved from http://127.0.0.1:$NODE_PORT to unix:$NODE_SOCKET"
+  else
+    say "      Warning: could not move tailscale serve to unix:$NODE_SOCKET (see the log)"
+  fi
+fi
+
 if [[ $WITH_TAILSCALE -eq 0 ]]; then
   step_close
   say ""
-  say "Installed in $(fmt_secs "$SECONDS"). Skipped Tailscale (--no-tailscale): tn-node answers on http://127.0.0.1:$NODE_PORT only."
+  say "Installed in $(fmt_secs "$SECONDS"). Skipped Tailscale (--no-tailscale): tn-node answers on http://127.0.0.1:$NODE_PORT (tokens) and $NODE_SOCKET (root only) only."
   exit 0
 fi
 
@@ -575,8 +616,14 @@ if [[ "$(ts_field magicdns)" != "True" || "$(ts_field https)" != "True" ]]; then
   say_err "Then run this script again."
   exit 1
 fi
-run "tailscale serve…" tailscale serve --bg --https=443 "http://127.0.0.1:$NODE_PORT" || \
+wait_until "waiting for tn-node's door socket…" 30 test -S "$NODE_SOCKET" || \
+  die "tn-node did not open $NODE_SOCKET within 30 s. Check: journalctl -u tn-node -n 50"
+# The door socket, not 127.0.0.1:$NODE_PORT (any local process can reach that). A rerun
+# replaces an older node's http://127.0.0.1:$NODE_PORT target here.
+run "tailscale serve…" tailscale serve --bg --https=443 "unix:$NODE_SOCKET" || \
   die "tailscale serve failed (see the log)"
+ts_serve_targets_door ||
+  die "tailscale serve does not point at unix:$NODE_SOCKET (see: tailscale serve status)"
 dns="$(ts_field dns)"
 # Ask for the certificate now (it is cached for serve), so the first request is fast. The copy
 # written here is deleted right away.

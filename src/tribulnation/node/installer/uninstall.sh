@@ -15,7 +15,14 @@ case "${1:-}" in
 esac
 [[ $EUID -eq 0 ]] || { echo "Error: run as root (sudo tn node uninstall)" >&2; exit 1; }
 
-if command -v tailscale >/dev/null; then
+# Turn off the HTTPS 443 handler only if it is the installer's (the door socket, or an older
+# install's 127.0.0.1:8795); any other serve config stays. If tailscaled does not answer,
+# say how to do it later.
+if ! command -v tailscale >/dev/null; then
+  :
+elif ! serve_json="$(tailscale serve status --json 2>/dev/null)"; then
+  echo "Note: could not read tailscale serve's config (is tailscaled running?). If HTTPS 443 still points at unix:/run/tn-node/door.sock, turn it off later with: sudo tailscale serve --https=443 off" >&2
+elif grep -qE '"Proxy": *"(unix:/run/tn-node/door\.sock|http://(127\.0\.0\.1|localhost):8795/?)"' <<<"$serve_json"; then
   tailscale serve --https=443 off >/dev/null 2>&1 || true
 fi
 
