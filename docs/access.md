@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="index.md">Docs</a></td>
+<td align="center"><a href="install.md">Install</a></td>
+<td align="center"><a href="accounts.md">Accounts</a></td>
+<td align="center"><b>Access</b></td>
+<td align="center"><a href="security.md">Security</a></td>
+<td align="center"><a href="acl.md">Access rule</a></td>
+<td align="center"><a href="development.md">Development</a></td>
+</tr></table>
+<!-- /github-only -->
+
 # Access: routes, tokens and scopes
 
 `tn-node` is the node's only door. It works out who is calling, checks the scope, and passes
@@ -80,3 +92,11 @@ curl -H "Authorization: Bearer $TOKEN" -X PUT -H 'content-type: application/json
   -d '{"kind": "maker", "params": {}}' "$NODE/engine/api/stacks/s1?confirm=<code>"  # apply
 curl -H "Authorization: Bearer $TOKEN" $NODE/node/status
 ```
+
+<!-- next -->
+
+---
+
+← [Exchange accounts](accounts.md) · **Next:** [Security](security.md) →
+
+<!-- /next -->

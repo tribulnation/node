@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="index.md">Docs</a></td>
+<td align="center"><a href="install.md">Install</a></td>
+<td align="center"><a href="accounts.md">Accounts</a></td>
+<td align="center"><a href="access.md">Access</a></td>
+<td align="center"><a href="security.md">Security</a></td>
+<td align="center"><a href="acl.md">Access rule</a></td>
+<td align="center"><b>Development</b></td>
+</tr></table>
+<!-- /github-only -->
+
 # Development
 
 ```bash
@@ -53,3 +65,11 @@ To try an unreleased build, serve the wheel from a local package index and set
 `TN_NODE_INDEX_URL` (for testing only; it defaults to PyPI and `tn node install` passes it
 through `sudo`): `TN_NODE_INDEX_URL=http://127.0.0.1:8000/simple/ tn node install`. Or run
 `sudo ./install.sh` from the checkout.
+
+<!-- next -->
+
+---
+
+← [Optional: isolate the node with a Tailscale access rule](acl.md)
+
+<!-- /next -->
