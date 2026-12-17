@@ -46,7 +46,7 @@ sudo tn node credentials list                          # exchange accounts and p
 - [Install](docs/install.md): requirements, installer options, unattended installs, updating, uninstalling, files
 - [Exchange accounts](docs/accounts.md): adding venue accounts from the Terminal, the endpoints, `tn node credentials`
 - [Access](docs/access.md): routes, the owner, tokens and scopes, `tn node token`
-- [Security](docs/security.md): what is exposed, what `tn-node` refuses, how the services are separated
+- [Security](docs/security.md): what is exposed, who counts as the owner, the engine firewall, what `tn-node` refuses, how the services are separated
 - [Tailscale access rule](docs/acl.md): optionally isolate the node in a shared tailnet
 - [Development](docs/development.md): tests, CI and releases
 

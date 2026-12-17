@@ -25,6 +25,7 @@ shellcheck -x install.sh src/tribulnation/node/installer/{install,uninstall}.sh 
 ```
 src/tribulnation/node/   # the tn-node service and the `tn node` commands
   app.py                 # the HTTP front door: who is calling, scopes, proxying
+  listeners.py           # loopback TCP (tokens only) and the door socket for tailscale serve
   rules.py               # path aliases, the scope each request needs, the deny list
   tokens.py              # hashed API tokens
   accounts.py            # venues, request validation, engine config rendering
@@ -35,7 +36,8 @@ src/tribulnation/node/   # the tn-node service and the `tn node` commands
     install.sh           # the installer (run as root)
     uninstall.sh
     lib/progress.sh      # the installer's step and progress output
-    systemd/             # the units the installer installs
+    lib/firewall.sh      # the engine firewall (nftables table inet tn_node)
+    systemd/             # the units the installer installs (tn-firewall loads the firewall)
 install.sh               # the one-line installer: pinned uv, then `tn node install` from PyPI;
                          # run from a checkout, it installs tn-node from the checkout
 tests/
