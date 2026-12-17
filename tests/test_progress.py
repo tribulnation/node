@@ -1,4 +1,4 @@
-"""lib/progress.sh: the apt lock wait and the step output, without root or apt."""
+"""The installer's lib/progress.sh: the apt lock wait and the step output, without root or apt."""
 
 import os
 import pty
@@ -11,7 +11,10 @@ from pathlib import Path
 
 import pytest
 
-LIB = Path(__file__).resolve().parent.parent / 'lib' / 'progress.sh'
+LIB = (
+  Path(__file__).resolve().parent.parent
+  / 'src/tribulnation/node/installer/lib/progress.sh'
+)
 NO_PROCS = 'tn-progress-test-no-such-process-7f3a'
 
 HOLD_LOCK = """

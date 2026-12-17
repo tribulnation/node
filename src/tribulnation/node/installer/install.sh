@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Install (or update) a Tribulnation node on Ubuntu 24.04.
 #
-#   sudo ./install.sh [--engine-version X.Y.Z] [--origin https://...]... [--no-tailscale]
-#                     [--tailscale-authkey-file PATH] [--hostname NAME] [--tailscale-userspace]
-#                     [--owner-login LOGIN]
+#   tn node install [--engine-version X.Y.Z] [--origin https://...]... [--no-tailscale]
+#                   [--tailscale-authkey-file PATH] [--hostname NAME] [--tailscale-userspace]
+#                   [--owner-login LOGIN]
 #
 # Safe to run again: it keeps your engine config and data, restarts the engine only when
 # its version changes, and always restarts tn-node. Unattended login: see docs/install.md, "Automation".
 set -euo pipefail
 
+# This script ships inside the tribulnation-node package; `tn node install` runs it as root.
+# It installs tn-node $NODE_VERSION from PyPI into /opt/tn/node (keep NODE_VERSION equal to the
+# package version), or, with --node-source DIR, from a checkout (for contributors).
+NODE_VERSION="0.2.0"
 ENGINE_VERSION="0.13.0"
 PYTHON_VERSION="3.12.15"
 # Exchange connectors installed next to the engine, pinned like the engine itself. The
@@ -34,7 +38,11 @@ OPT=/opt/tn
 ENGINE_HOME=/var/lib/tn-engine
 NODE_ETC=/etc/tn-node
 ENGINE_ETC=/etc/tn-engine
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NODE_SOURCE=""
+# For testing only: a package index to take tribulnation-node from instead of PyPI (a local
+# index holding a wheel that is not released yet). Unset, PyPI is used.
+NODE_INDEX_URL="${TN_NODE_INDEX_URL:-}"
 
 ORIG_ARGS="$*"
 WITH_TAILSCALE=1
@@ -45,7 +53,7 @@ TS_USERSPACE=0
 OWNER_LOGIN=""
 
 usage() {
-  sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -58,14 +66,15 @@ while [[ $# -gt 0 ]]; do
     --hostname) TS_HOSTNAME="${2:?--hostname needs a value}"; shift ;;
     --tailscale-userspace) TS_USERSPACE=1 ;;
     --owner-login) OWNER_LOGIN="${2:?--owner-login needs a value}"; shift ;;
+    --node-source) NODE_SOURCE="${2:?--node-source needs a directory}"; shift ;;
     -h|--help) usage 0 ;;
     *) echo "Unknown option: $1" >&2; usage 1 ;;
   esac
   shift
 done
 
-# shellcheck source=lib/progress.sh
-. "$REPO_DIR/lib/progress.sh"
+# shellcheck source=src/tribulnation/node/installer/lib/progress.sh
+. "$INSTALLER_DIR/lib/progress.sh"
 
 die() { say_err "Error: $*"; exit 1; }
 redact() { sed -E 's/tskey-[A-Za-z0-9_-]+/tskey-[redacted]/g'; }
@@ -81,6 +90,13 @@ fi
 if [[ -n "$OWNER_LOGIN" ]]; then
   [[ "$OWNER_LOGIN" =~ ^[A-Za-z0-9._%+@-]{1,254}$ ]] || \
     die "bad --owner-login (a Tailscale login such as you@example.com or you@github): $OWNER_LOGIN"
+fi
+if [[ -n "$NODE_SOURCE" ]]; then
+  [[ -f "$NODE_SOURCE/pyproject.toml" ]] || die "--node-source: no pyproject.toml in $NODE_SOURCE"
+  NODE_SOURCE="$(cd "$NODE_SOURCE" && pwd)"
+fi
+if [[ -n "$NODE_INDEX_URL" ]]; then
+  [[ "$NODE_INDEX_URL" =~ ^(https?|file)://[^[:space:]]+$ ]] || die "bad TN_NODE_INDEX_URL: $NODE_INDEX_URL"
 fi
 if [[ $WITH_TAILSCALE -eq 0 && ( -n "$TS_KEY_FILE" || -n "$TS_HOSTNAME" || $TS_USERSPACE -eq 1 ) ]]; then
   die "--no-tailscale cannot be combined with --tailscale-authkey-file, --hostname or --tailscale-userspace"
@@ -104,7 +120,7 @@ elif [[ -n "${TS_AUTHKEY:-}" ]]; then
 fi
 
 
-[[ $EUID -eq 0 ]] || die "run as root (sudo ./install.sh)"
+[[ $EUID -eq 0 ]] || die "run as root (tn node install runs it with sudo)"
 
 TS_KEY_TMP=""
 CLEANUP=()
@@ -244,12 +260,20 @@ else
   say "      already installed"
 fi
 
-step "Installing tn-node"
+if [[ -n "$NODE_SOURCE" ]]; then
+  node_label="tn-node from $NODE_SOURCE"
+  node_args=(--reinstall-package tribulnation-node "$NODE_SOURCE")
+else
+  node_label="tribulnation-node $NODE_VERSION"
+  node_args=("tribulnation-node==$NODE_VERSION")
+  [[ -z "$NODE_INDEX_URL" ]] || node_args=(--index "$NODE_INDEX_URL" "${node_args[@]}")
+fi
+step "Installing tn-node ($node_label)"
 install_node() {
   { [[ -x "$OPT/node/bin/python" ]] || "$UV" venv --python "$PYTHON_VERSION" "$OPT/node"; } &&
-    "$UV" pip install --python "$OPT/node/bin/python" --reinstall-package tribulnation-node "$REPO_DIR"
+    "$UV" pip install --python "$OPT/node/bin/python" "${node_args[@]}"
 }
-run "installing tn-node from $REPO_DIR…" install_node || die "could not install tn-node (see the log)"
+run "installing $node_label…" install_node || die "could not install $node_label (see the log)"
 ln -sfn "$OPT/node/bin/tn" /usr/local/bin/tn
 chmod -R go-w "$OPT"
 
@@ -328,7 +352,7 @@ write_node_toml
 
 step "Installing systemd units (tn-engine, tn-node, tn-ctl)"
 for unit in tn-engine.service tn-node.service tn-ctl.service tn-ctl.path; do
-  install -m 644 "$REPO_DIR/systemd/$unit" "/etc/systemd/system/$unit"
+  install -m 644 "$INSTALLER_DIR/systemd/$unit" "/etc/systemd/system/$unit"
 done
 run "reloading systemd…" systemctl daemon-reload || die "systemctl daemon-reload failed (see the log)"
 
@@ -490,7 +514,7 @@ ts_up_link() {
     if (( SECONDS - start >= 1800 )); then
       kill "$pid" 2>/dev/null || true
       clear_live
-      say_err "The machine was not approved within 30 minutes. Run install.sh again for a new link."
+      say_err "The machine was not approved within 30 minutes. Run tn node install again for a new link."
       return 1
     fi
     _tick "$label" "$start"

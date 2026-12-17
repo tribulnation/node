@@ -39,9 +39,12 @@ Issues = "https://github.com/tribulnation/node/issues"
 test = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 # `tn node ...` is the command for people. `tn-node` is the entry point the systemd units
-# run (`tn-node serve`, `tn-node ctl`).
+# run (`tn-node serve`, `tn-node ctl`). `tn` is tribulnation-cli's launcher, declared here too
+# (same target) so that `uv tool install tribulnation-node` and `pipx install tribulnation-node`
+# put it on the PATH; tools only link the scripts of the package they install.
 [project.scripts]
 tn-node = "tribulnation.node.cli:main"
+tn = "tribulnation.cli:app"
 
 [project.entry-points."tribulnation.commands"]
 node = "tribulnation.node.cli:app"
@@ -50,7 +53,14 @@ node = "tribulnation.node.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"tribulnation.node" = ["py.typed"]
+# The installer `tn node install` runs, with its shell library and systemd units.
+"tribulnation.node" = [
+  "py.typed",
+  "installer/*.sh",
+  "installer/lib/*.sh",
+  "installer/systemd/*.service",
+  "installer/systemd/*.path",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
