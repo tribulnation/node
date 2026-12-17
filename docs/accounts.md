@@ -25,7 +25,10 @@ changes stay waiting (with the reason) until you fix, apply or discard them.
 | `hyperliquid`, `hyperliquid_testnet` | The node generates an agent (API) wallet; you approve it with your wallet (`approveAgent`). It can trade, not withdraw. |
 | `aster`, `aster_testnet`             | The node generates an agent wallet; you approve it with your wallet (`registerAndApproveAgent`, perps only, no withdrawals). |
 | `lighter`, `lighter_testnet`         | You create an API key on Lighter and paste the account index, API key index and private key. |
-| `evedex`                             | You paste an API key from EVEDEX (and optionally the wallet key that signs orders). |
+| `evedex`                             | You paste an API key from EVEDEX, and the wallet's private key if the engine should place orders (see the note below). |
+
+Note on EVEDEX: placing orders on EVEDEX needs the wallet's private key stored on the node.
+Use a dedicated wallet that holds only what you trade with.
 
 The engine trades a venue only if its connector is installed (`tribulnation-sdk[<venue>]` in
 `/opt/tn/engine`); the node refuses accounts for venues without one (`409`).
