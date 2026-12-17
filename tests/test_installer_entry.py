@@ -76,7 +76,9 @@ def test_others_go_through_sudo_with_absolute_paths(monkeypatch: pytest.MonkeyPa
   argv = ['/bin/bash', '/home/u/.local/share/uv/tools/x/install.sh', '--no-tailscale']
   assert cli.root_command(argv, euid=1000, environ={}) == ['/usr/bin/sudo', '--', *argv]
   keep = cli.root_command(
-    argv, euid=1000, environ={'TS_AUTHKEY': 'tskey-x', 'TN_NODE_INDEX_URL': 'http://i/'}
+    argv,
+    euid=1000,
+    environ={'TS_AUTHKEY': 'tskey-x', 'TN_NODE_INDEX_URL': 'https://i/'},
   )
   assert keep == [
     '/usr/bin/sudo',
@@ -178,6 +180,38 @@ def test_piped_bootstrap_help(tmp_path: Path):
   r = run_bootstrap(BOOTSTRAP.read_text(), '--help', cwd=tmp_path)
   assert r.returncode == 0
   assert 'sudo bash -s --' in r.stdout
+
+
+@not_root
+def test_piped_bootstrap_ignores_a_file_named_main(tmp_path: Path):
+  """Piped, BASH_SOURCE[0] is "main": a checkout-like folder with such a file is ignored."""
+  (tmp_path / 'main').write_text('')
+  (tmp_path / 'pyproject.toml').write_text('')
+  bundled = tmp_path / 'src/tribulnation/node/installer/install.sh'
+  bundled.parent.mkdir(parents=True)
+  bundled.write_text('echo took-the-checkout-path\n')
+  r = run_bootstrap(BOOTSTRAP.read_text(), '--no-tailscale', cwd=tmp_path)
+  assert 'took-the-checkout-path' not in r.stdout
+  assert r.returncode == 1
+  assert 'run as root (... | sudo bash)' in r.stderr
+
+
+@not_root
+def test_piped_bootstrap_help_is_an_exact_option(tmp_path: Path):
+  # `-h` inside another word is not help; without root that is the root error
+  r = run_bootstrap(
+    BOOTSTRAP.read_text(), '--origin', 'https://a-h.example', cwd=tmp_path
+  )
+  assert r.returncode == 1
+  assert 'run as root' in r.stderr
+
+
+def test_bootstrap_as_root_leaves_help_to_the_installer():
+  # As root, options (including --help) go unparsed to tn node install, so an option value
+  # such as `--hostname -h` is not taken for help.
+  text = BOOTSTRAP.read_text()
+  assert 'case " $* "' not in text
+  assert 'tn-node install "$@" </dev/null' in text
 
 
 @not_root

@@ -23,29 +23,39 @@ main() {
   local OPT=/opt/tn
 
   # From a checkout: the installer next to this script, with tn-node from the checkout.
-  local here="" bundled
-  if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
-    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  # Piped into bash, BASH_SOURCE[0] is the literal "main" (and $0 is "bash"): no checkout then,
+  # even if the current folder holds a file named main.
+  local here="" bundled self="${BASH_SOURCE[0]:-}"
+  if [[ "$self" == main && "$0" != main ]]; then
+    self=""
+  fi
+  if [[ -n "$self" && -f "$self" ]]; then
+    here="$(cd "$(dirname "$self")" && pwd)"
   fi
   bundled="$here/src/tribulnation/node/installer/install.sh"
   if [[ -n "$here" && -f "$bundled" && -f "$here/pyproject.toml" ]]; then
     exec bash "$bundled" --node-source "$here" "$@"
   fi
 
-  case " $* " in
-    *" -h "*|*" --help "*)
-      echo "Usage: curl -fsSL https://raw.githubusercontent.com/tribulnation/node/main/install.sh | sudo bash -s -- [OPTIONS]"
-      echo "Options are those of tn node install: see https://github.com/tribulnation/node/blob/main/docs/install.md"
-      return 0 ;;
-  esac
+  # As root, --help goes on to tn node install, which parses the options properly (an option
+  # value such as `--hostname -h` is not taken for help). Without root nothing can run, so any
+  # -h or --help prints this short help instead of the error.
   if [[ $EUID -ne 0 ]]; then
+    local arg
+    for arg in "$@"; do
+      if [[ "$arg" == -h || "$arg" == --help ]]; then
+        echo "Usage: curl -fsSL https://raw.githubusercontent.com/tribulnation/node/main/install.sh | sudo bash -s -- [OPTIONS]"
+        echo "Options are those of tn node install: see https://github.com/tribulnation/node/blob/main/docs/install.md"
+        return 0
+      fi
+    done
     echo "Error: run as root (... | sudo bash)" >&2
     return 1
   fi
   # For testing only: a package index holding a tribulnation-node wheel not on PyPI yet.
   local index_args=()
   if [[ -n "${TN_NODE_INDEX_URL:-}" ]]; then
-    [[ "$TN_NODE_INDEX_URL" =~ ^(https?|file)://[^[:space:]]+$ ]] || {
+    [[ "$TN_NODE_INDEX_URL" =~ ^(https|file)://[^[:space:]]+$ ]] || {
       echo "Error: bad TN_NODE_INDEX_URL: $TN_NODE_INDEX_URL" >&2
       return 1
     }

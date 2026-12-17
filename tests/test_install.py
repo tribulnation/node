@@ -222,8 +222,9 @@ def test_node_source_must_be_a_checkout(tmp_path: Path):
   assert 'no pyproject.toml' in r.stderr
 
 
-def test_test_index_url_is_checked():
-  r = run('--no-tailscale', env={'TN_NODE_INDEX_URL': 'not a url'})
+@pytest.mark.parametrize('url', ['not a url', 'http://plain.example/simple/'])
+def test_test_index_url_is_checked(url: str):
+  r = run('--no-tailscale', env={'TN_NODE_INDEX_URL': url})
   assert r.returncode == 1
   assert 'bad TN_NODE_INDEX_URL' in r.stderr
 

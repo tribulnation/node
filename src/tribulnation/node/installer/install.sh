@@ -3,7 +3,7 @@
 #
 #   tn node install [--engine-version X.Y.Z] [--origin https://...]... [--no-tailscale]
 #                   [--tailscale-authkey-file PATH] [--hostname NAME] [--tailscale-userspace]
-#                   [--owner-login LOGIN]
+#                   [--owner-login LOGIN] [--node-source DIR]
 #
 # Safe to run again: it keeps your engine config and data, restarts the engine only when
 # its version changes, and always restarts tn-node. Unattended login: see docs/install.md, "Automation".
@@ -97,7 +97,7 @@ if [[ -n "$NODE_SOURCE" ]]; then
   NODE_SOURCE="$(cd "$NODE_SOURCE" && pwd)"
 fi
 if [[ -n "$NODE_INDEX_URL" ]]; then
-  [[ "$NODE_INDEX_URL" =~ ^(https?|file)://[^[:space:]]+$ ]] || die "bad TN_NODE_INDEX_URL: $NODE_INDEX_URL"
+  [[ "$NODE_INDEX_URL" =~ ^(https|file)://[^[:space:]]+$ ]] || die "bad TN_NODE_INDEX_URL: $NODE_INDEX_URL"
 fi
 if [[ $WITH_TAILSCALE -eq 0 && ( -n "$TS_KEY_FILE" || -n "$TS_HOSTNAME" || $TS_USERSPACE -eq 1 ) ]]; then
   die "--no-tailscale cannot be combined with --tailscale-authkey-file, --hostname or --tailscale-userspace"
