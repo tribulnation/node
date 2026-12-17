@@ -63,10 +63,11 @@ version too; a test keeps both equal to `version` in `pyproject.toml`, so bump a
 together. Until the release is on PyPI, the one-line install from `main` fails, so merge the
 release PR soon after the version bump.
 
-To try an unreleased build, serve the wheel from a local package index and set
-`TN_NODE_INDEX_URL` (for testing only; it defaults to PyPI and `tn node install` passes it
-through `sudo`): `TN_NODE_INDEX_URL=http://127.0.0.1:8000/simple/ tn node install`. Or run
-`sudo ./install.sh` from the checkout.
+To try an unreleased build, put the wheel in a local package index (a PEP 503 `simple/`
+folder) and set `TN_NODE_INDEX_URL` to it (for testing only; it defaults to PyPI, takes only
+`https://` or `file://` URLs, and `tn node install` passes it through `sudo`):
+`TN_NODE_INDEX_URL=file:///srv/idx/simple/ tn node install`. Or run `sudo ./install.sh`
+from the checkout.
 
 <!-- next -->
 

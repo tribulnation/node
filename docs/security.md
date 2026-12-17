@@ -26,7 +26,10 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   `allowed_origins` (by default the Terminal) as the owner only when `tailscale serve` says
   they come from the owner's Tailscale login, only on the socket `tailscale serve` connects
   to, and never for a request from the node itself; local programs on `127.0.0.1:8795` need
-  a token like everyone else (see [Who is the owner](access.md#who-is-the-owner)). Any other
+  a token like everyone else (see [Who is the owner](access.md#who-is-the-owner)). Port
+  8795 is above 1024, so while `tn-node` is stopped another user on the node could listen
+  on it and read the tokens local programs send there; if other people have logins on the
+  node, don't leave local programs calling it while `tn-node` is down. Any other
   website gets `403`, so a random page you visit cannot drive your engine. Everything else
   (curl, scripts, AI agents on your tailnet) needs a token, and gets only its scopes (see
   [Access](access.md)).
@@ -57,7 +60,7 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   - **Fail safe.** `tn-engine.service` requires `tn-firewall.service`, so the engine does not
     start if the table cannot be loaded. The table is the only thing it touches: ufw,
     Docker and Tailscale keep their own tables and chains. A restart of `nftables.service`
-    (its stock `/etc/nftables.conf` flushes the whole ruleset; a package upgrade restarts it)
+    (its stock `/etc/nftables.conf` flushes the whole ruleset; a package upgrade restarts it if it is running)
     restarts `tn-firewall` after it and so `tn-engine`, and a reload of it reloads
     `tn-firewall`; a stop of it stops both. If something else flushes the whole ruleset
     (`nft flush ruleset`), the rule is gone until you run `sudo systemctl reload tn-firewall`

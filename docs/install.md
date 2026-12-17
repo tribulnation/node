@@ -20,6 +20,9 @@
   [DNS settings](https://login.tailscale.com/admin/dns) of your tailnet, turn on
   **MagicDNS** and **HTTPS Certificates**. The installer checks this and tells you if
   one is off.
+- A Tailscale version whose `tailscale serve` accepts a `unix:` socket target (the
+  installer checks the result and stops with an error if it doesn't; update Tailscale and
+  rerun).
 - The computer you use the Terminal on must be in the same tailnet (install Tailscale
   there and log in with the same account).
 
@@ -249,6 +252,10 @@ The new engine goes into its own folder, the engine restarts on it, and the old 
 removed. On stop, the engine cancels its open orders (it has up to 75 seconds). If the new
 version cannot be installed (for example, it does not exist), the script stops with an
 error and the old engine keeps running untouched.
+
+If an update stops partway (for example on the MagicDNS or HTTPS check), the Terminal can
+get `401` until you run the installer again: from 0.2.1 the owner login only counts on
+`tn-node`'s socket, and `tailscale serve` is moved to it in the last step.
 
 ## Uninstall
 
