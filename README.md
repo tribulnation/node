@@ -16,7 +16,7 @@ On the machine, install the `tn` command from PyPI and run the installer:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"   # uv, if you don't have it
-uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node
+uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node && pipx ensurepath, then open a new shell
 tn node install
 ```
 
@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/tribulnation/node/main/install.sh |
 
 The installer stops once to print a Tailscale login link; open it and approve the machine. At the end it prints your node's address, for example `https://my-vm.tailnet-name.ts.net`. In the Terminal, go to `/execution`, add a node and paste that address.
 
-On the node, the commands are under `tn node` (the same `tn` launcher as `tn engine`):
+On the node, the commands are under `tn node`:
 
 ```bash
 tn node status                                         # versions, engine health, tailnet name
@@ -38,7 +38,7 @@ sudo tn node token create --name my-agent --scope read # a token for a script or
 sudo tn node credentials list                          # exchange accounts and pending changes
 ```
 
-`tn-node` is only the name of the service (its systemd unit, system user and folders, and the entry point the units run), not a command you type.
+`tn-node` is the name of the service (its systemd unit, system user and folders). The package also installs a `tn-node` command, which the units run; it does the same as `tn node`, so you can ignore it.
 
 ## Documentation
 

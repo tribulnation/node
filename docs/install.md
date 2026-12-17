@@ -18,7 +18,7 @@ On the machine, install the `tn` command from PyPI with [uv](https://docs.astral
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"   # uv, if you don't have it
-uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node
+uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node && pipx ensurepath, then open a new shell
 tn node install
 ```
 
@@ -113,6 +113,7 @@ Full log: /var/log/tn-install.log
 | `--tailscale-authkey-file PATH` | Log in to the tailnet with an auth key read from this file instead of the login link (see [Automation](#automation)). |
 | `--hostname NAME`        | The machine's name on your tailnet (`NAME.<tailnet>.ts.net`). Default: the machine's hostname, except a default one (`localhost`, as on a rebuilt Linode, `localhost.localdomain`, `ubuntu`, `debian`, empty): then `tn-node`, and the OS hostname is set to `tn-node` too. If the name is taken in your tailnet, Tailscale adds `-1`; the address printed at the end is the real one. |
 | `--owner-login LOGIN`    | The Tailscale login of the node's owner (`you@example.com`, `you@github`). Default: the login that approved the machine; needed for a tagged machine (see [Who is the owner](access.md#who-is-the-owner)). Later runs keep it. |
+| `--node-source DIR`      | Install `tn-node` from this checkout instead of PyPI (for contributors; `sudo ./install.sh` in a checkout passes it for you, see [From a checkout](#from-a-checkout-contributors)). |
 | `--tailscale-userspace`  | Run `tailscaled` with its own userspace network stack. Chosen automatically when `/dev/net/tun` is missing (most containers). |
 
 ### Automation
@@ -230,12 +231,12 @@ error and the old engine keeps running untouched.
 ## Uninstall
 
 ```bash
-sudo tn node uninstall           # removes the services and programs, keeps /var/lib/tn-engine
-sudo tn node uninstall --purge   # also deletes the engine config, secrets and database
+tn node uninstall           # removes the services and programs, keeps /var/lib/tn-engine
+tn node uninstall --purge   # also deletes the engine config, secrets and database
 ```
 
-(`/usr/local/bin/tn`, which the installer links, is on root's path. The `tn` you installed
-with uv or pipx stays: `uv tool uninstall tribulnation-node`.)
+Like `tn node install`, it runs as root through `sudo`. (The `tn` you installed with uv or
+pipx stays: `uv tool uninstall tribulnation-node`.)
 
 Tailscale stays installed. To remove the machine from your tailnet too:
 `sudo tailscale logout && sudo apt-get remove -y tailscale`.
