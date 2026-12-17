@@ -161,8 +161,7 @@ network stack, and `tailscale serve` still publishes `tn-node` on the tailnet ov
    login shell.
 2. Downloads a pinned version of [uv](https://docs.astral.sh/uv/) and checks its SHA-256.
 3. Installs a pinned Python and the pinned engine version, with its `strategies` extra and
-   pinned exchange connectors
-   (Hyperliquid, dYdX, Aster, Lighter, EVEDEX: `tribulnation-sdk[aster,lighter,evedex,...]`),
+   pinned connectors for the supported exchanges (`tribulnation-sdk[...]` extras),
    in `/opt/tn/engine-<version>-<id>` (linked as `/opt/tn/engine`), and `tribulnation-node`
    at the installer's own version from PyPI in `/opt/tn/node` (linked as `/usr/local/bin/tn`). The libraries they depend on are not locked: each install takes the
    newest versions their version ranges allow on PyPI that day.
