@@ -18,11 +18,13 @@ On the machine, install the `tn` command from PyPI with [uv](https://docs.astral
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"   # uv, if you don't have it
-uv tool install tribulnation-node      # or: pipx install tribulnation-node
+uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node
 tn node install
 ```
 
-`tn node install` runs the installer that ships in the package as root, through `sudo`: it
+`--python 3.12` keeps uv on the Python the node is tested with (on a machine without a
+system Python it would otherwise download the newest one, for which some dependencies have
+no prebuilt packages yet). `tn node install` runs the installer that ships in the package as root, through `sudo`: it
 asks for your password if `sudo` does. (`sudo tn node install` works too wherever root finds
 `tn`, for example as root, but a `tn` that uv or pipx installed for your user lives in
 `~/.local/bin`, which `sudo` does not search.) Options go after it:

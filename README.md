@@ -16,7 +16,7 @@ On the machine, install the `tn` command from PyPI and run the installer:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"   # uv, if you don't have it
-uv tool install tribulnation-node      # or: pipx install tribulnation-node
+uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node
 tn node install
 ```
 
