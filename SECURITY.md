@@ -15,4 +15,4 @@ How the node is meant to be protected is described in [docs/security.md](docs/se
 
 ## Supported versions
 
-Fixes go into the latest release of `tribulnation-node` and the installer on `main`. Please update (`git pull && sudo ./install.sh`) before reporting.
+Fixes go into the latest release of `tribulnation-node` and the installer on `main`. Please update (`uv tool upgrade tribulnation-node && tn node install`, see [Update](docs/install.md#update)) before reporting.

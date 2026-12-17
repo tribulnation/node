@@ -12,12 +12,20 @@ The installer sets up the [engine](https://github.com/tribulnation/engine) (`tn-
 
 ## Quick Start
 
-On the machine:
+On the machine, install the `tn` command from PyPI and run the installer:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/tribulnation/node.git && cd node
-sudo ./install.sh
+curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"   # uv, if you don't have it
+uv tool install tribulnation-node      # or: pipx install tribulnation-node
+tn node install
+```
+
+`tn node install` runs the installer as root through `sudo` (plain `sudo tn ...` would not find a `tn` installed for your user). Its options are in [Install](docs/install.md#options).
+
+Or, in one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tribulnation/node/main/install.sh | sudo bash
 ```
 
 The installer stops once to print a Tailscale login link; open it and approve the machine. At the end it prints your node's address, for example `https://my-vm.tailnet-name.ts.net`. In the Terminal, go to `/execution`, add a node and paste that address.

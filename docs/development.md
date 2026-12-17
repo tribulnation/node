@@ -5,7 +5,7 @@ uv venv -p 3.12 && uv pip install -e '.[test]' ruff pyright
 .venv/bin/pytest
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/pyright
-shellcheck -x install.sh uninstall.sh lib/progress.sh
+shellcheck -x install.sh src/tribulnation/node/installer/{install,uninstall}.sh src/tribulnation/node/installer/lib/progress.sh
 ```
 
 ## Layout
@@ -19,9 +19,13 @@ src/tribulnation/node/   # the tn-node service and the `tn node` commands
   accounts_api.py        # /node/credentials endpoints
   ctl.py                 # the root helper run by tn-ctl.service
   cli.py                 # `tn node ...` (and the `tn-node` entry point systemd runs)
-systemd/                 # the units install.sh installs
-lib/progress.sh          # the installer's step and progress output
-install.sh, uninstall.sh
+  installer/             # package data: what `tn node install` / `uninstall` run
+    install.sh           # the installer (run as root)
+    uninstall.sh
+    lib/progress.sh      # the installer's step and progress output
+    systemd/             # the units the installer installs
+install.sh               # the one-line installer: pinned uv, then `tn node install` from PyPI;
+                         # run from a checkout, it installs tn-node from the checkout
 tests/
 ```
 
@@ -39,5 +43,13 @@ To release, bump `version` in `pyproject.toml` on a `release/node` branch and me
 PyPI as `tribulnation-node` through a trusted publisher, and creates a `v<version>` tag and
 GitHub release with generated notes. Other merges don't publish.
 
-`install.sh` installs `tn-node` from the checkout it runs in, so a node picks up a new
-version with `git pull && sudo ./install.sh` (see [Update](install.md#update)).
+The installer installs `tribulnation-node` from PyPI at its own version (`NODE_VERSION` in
+`src/tribulnation/node/installer/install.sh`), and the one-line `install.sh` names that
+version too; a test keeps both equal to `version` in `pyproject.toml`, so bump all three
+together. Until the release is on PyPI, the one-line install from `main` fails, so merge the
+release PR soon after the version bump.
+
+To try an unreleased build, serve the wheel from a local package index and set
+`TN_NODE_INDEX_URL` (for testing only; it defaults to PyPI and `tn node install` passes it
+through `sudo`): `TN_NODE_INDEX_URL=http://127.0.0.1:8000/simple/ tn node install`. Or run
+`sudo ./install.sh` from the checkout.
