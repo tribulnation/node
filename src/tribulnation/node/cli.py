@@ -268,6 +268,77 @@ def credentials_discard(path: str | None) -> None:
   click.echo(f'Discarded {data.get("discarded", 0)} change(s).')
 
 
+# Passed through sudo when set: the Tailscale auth key (docs/install.md, "Automation") and
+# the test-only package index the installer may take tribulnation-node from.
+KEEP_ENV = ('TS_AUTHKEY', 'TN_NODE_INDEX_URL')
+
+
+def installer_script(name: str) -> str:
+  """Path of a script shipped in the package (``installer/install.sh``, ``uninstall.sh``)."""
+  from importlib.resources import files
+
+  return str(files('tribulnation.node') / 'installer' / name)
+
+
+def root_command(
+  argv: list[str], euid: int | None = None, environ: dict[str, str] | None = None
+) -> list[str]:
+  """``argv`` as is for root; for anyone else, the same through sudo.
+
+  ``tn`` usually lives in the user's ``~/.local/bin``, which ``sudo``'s ``secure_path``
+  leaves out, so ``sudo tn node install`` would not find it. ``tn node install`` asks for
+  sudo itself and hands it absolute paths.
+  """
+  import os
+  import shutil
+
+  euid = os.geteuid() if euid is None else euid
+  environ = dict(os.environ) if environ is None else environ
+  if euid == 0:
+    return argv
+  sudo = shutil.which('sudo')
+  if sudo is None:
+    click.echo('error: run this as root (sudo is not installed)', err=True)
+    sys.exit(1)
+  keep = [name for name in KEEP_ENV if environ.get(name)]
+  return [sudo, *([f'--preserve-env={",".join(keep)}'] if keep else []), '--', *argv]
+
+
+def _run_script(name: str, args: tuple[str, ...]) -> None:
+  import os
+  import shutil
+
+  bash = shutil.which('bash') or '/bin/bash'
+  argv = [bash, installer_script(name), *args]
+  if not ({'-h', '--help'} & set(args)):
+    argv = root_command(argv)
+  os.execv(argv[0], argv)
+
+
+_PASS_THROUGH = {
+  'ignore_unknown_options': True,
+  'allow_extra_args': True,
+  'help_option_names': [],
+}
+
+
+@app.command(context_settings=_PASS_THROUGH)
+@click.argument('args', nargs=-1, type=click.UNPROCESSED)
+def install(args: tuple[str, ...]) -> None:
+  """Install or update the node on this machine (runs the bundled installer with sudo).
+
+  Options go to the installer: tn node install --help lists them.
+  """
+  _run_script('install.sh', args)
+
+
+@app.command(context_settings=_PASS_THROUGH)
+@click.argument('args', nargs=-1, type=click.UNPROCESSED)
+def uninstall(args: tuple[str, ...]) -> None:
+  """Remove the node from this machine (--purge also deletes engine config and data)."""
+  _run_script('uninstall.sh', args)
+
+
 @app.command(hidden=True)
 @click.option('--config', 'path', help='Config file (default /etc/tn-node/node.toml).')
 @click.option(

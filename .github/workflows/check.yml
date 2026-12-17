@@ -74,7 +74,10 @@ jobs:
           ruff format --check --config ruff.toml src tests
 
       - name: Check shell scripts
-        run: shellcheck -x install.sh uninstall.sh lib/progress.sh
+        run: |
+          shellcheck -x install.sh src/tribulnation/node/installer/install.sh \
+            src/tribulnation/node/installer/uninstall.sh \
+            src/tribulnation/node/installer/lib/progress.sh
 
       - name: Type-check
         run: pyright
@@ -95,6 +98,10 @@ jobs:
               files = package.namelist()
               assert 'tribulnation/node/py.typed' in files, 'py.typed missing from wheel'
               assert 'tribulnation/node/cli.py' in files, 'package missing from wheel'
+              for name in ('install.sh', 'uninstall.sh', 'lib/progress.sh',
+                           'systemd/tn-engine.service', 'systemd/tn-node.service',
+                           'systemd/tn-ctl.service', 'systemd/tn-ctl.path'):
+                  assert f'tribulnation/node/installer/{name}' in files, f'{name} missing from wheel'
           PY
 
       - uses: actions/upload-artifact@v4

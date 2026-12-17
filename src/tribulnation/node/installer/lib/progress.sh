@@ -219,7 +219,7 @@ wait_for_apt() {
       say_err "Ubuntu's automatic updates still hold apt after $(fmt_secs "$TN_APT_WAIT_MAX")."
       say_err "  What runs:  ${why#apt is busy: }"
       say_err "  Check:      systemctl status apt-daily.service apt-daily-upgrade.service unattended-upgrades.service"
-      say_err "  Then run install.sh again once it is done."
+      say_err "  Then run tn node install again once it is done."
       return 1
     fi
     _tick "$label" "$start"

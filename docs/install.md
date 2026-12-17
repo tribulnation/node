@@ -13,12 +13,48 @@
 
 ## Run the installer
 
-On the machine:
+On the machine, install the `tn` command from PyPI with [uv](https://docs.astral.sh/uv/)
+(or [pipx](https://pipx.pypa.io/)) and run the installer:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh && . "$HOME/.local/bin/env"   # uv, if you don't have it
+uv tool install --python 3.12 tribulnation-node   # or: pipx install tribulnation-node && pipx ensurepath, then open a new shell
+tn node install
+```
+
+`--python 3.12` keeps uv on the Python the node is tested with (on a machine without a
+system Python it would otherwise download the newest one, for which some dependencies have
+no prebuilt packages yet). `tn node install` runs the installer that ships in the package as root, through `sudo`: it
+asks for your password if `sudo` does. (`sudo tn node install` works too wherever root finds
+`tn`, for example as root, but a `tn` that uv or pipx installed for your user lives in
+`~/.local/bin`, which `sudo` does not search.) Options go after it:
+`tn node install --no-tailscale`.
+
+Or, in one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tribulnation/node/main/install.sh | sudo bash
+```
+
+That script downloads a pinned uv (checking its SHA-256) and runs `tn node install` from the
+`tribulnation-node` version it names, on PyPI. Pass options after `bash -s --`:
+`curl -fsSL .../install.sh | sudo bash -s -- --no-tailscale`. The whole script runs only once
+it is fully downloaded.
+
+Either way the node itself is installed from PyPI into `/opt/tn/node`, at the version of the
+package that runs the installer.
+
+### From a checkout (contributors)
+
+To install the code of a checkout, run `install.sh` from it; it installs `tn-node` from that
+folder instead of PyPI:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
 git clone https://github.com/tribulnation/node.git && cd node && sudo ./install.sh
 ```
+
+### After the installer starts
 
 The script stops once to print a Tailscale login link. Open it in your browser and approve
 the machine. At the end it prints your node's address, for example
@@ -26,27 +62,27 @@ the machine. At the end it prints your node's address, for example
 
 ### What you will see
 
-The installer works in 14 numbered steps (11 with `--no-tailscale`) and prints how long each
+The installer works in 15 numbered steps (12 with `--no-tailscale`) and prints how long each
 took. While a step runs, a line shows the seconds so far and the latest thing it is doing
 (the package being downloaded, for example), so it is never quiet for more than about
 5 seconds. A typical run takes 1 to 3 minutes:
 
 ```text
-Installing a Tribulnation node (engine 0.13.0) in 14 steps.
+Installing a Tribulnation node (engine 0.14.1) in 15 steps.
 Full log: /var/log/tn-install.log
 
-[1/14] Installing base packages (curl, ca-certificates)
+[1/15] Installing base packages (curl, ca-certificates)
       already installed
       done in 0 s
 
-[2/14] Creating system users tn-engine and tn-node
+[2/15] Creating system users tn-engine and tn-node
       done in 0 s
 ...
-[5/14] Installing the engine (tribulnation-engine 0.13.0)
-      downloading and installing tribulnation-engine 0.13.0 and its connectors… 5 s  Resolved 107 packages in 1.11s
+[5/15] Installing the engine (tribulnation-engine 0.14.1)
+      downloading and installing tribulnation-engine 0.14.1 and its connectors… 5 s  Resolved 107 packages in 1.11s
       done in 9 s
 ...
-[13/14] Logging this machine in to your tailnet
+[14/15] Logging this machine in to your tailnet
 
       Open this link in your browser and approve this machine:
 
@@ -67,7 +103,7 @@ Full log: /var/log/tn-install.log
   only; auth keys are never written to it). If a step fails, the installer names the step,
   prints the last 20 lines of the log and its path.
 
-Options:
+### Options
 
 | Option                   | Meaning                                                                 |
 |--------------------------|-------------------------------------------------------------------------|
@@ -77,6 +113,7 @@ Options:
 | `--tailscale-authkey-file PATH` | Log in to the tailnet with an auth key read from this file instead of the login link (see [Automation](#automation)). |
 | `--hostname NAME`        | The machine's name on your tailnet (`NAME.<tailnet>.ts.net`). Default: the machine's hostname, except a default one (`localhost`, as on a rebuilt Linode, `localhost.localdomain`, `ubuntu`, `debian`, empty): then `tn-node`, and the OS hostname is set to `tn-node` too. If the name is taken in your tailnet, Tailscale adds `-1`; the address printed at the end is the real one. |
 | `--owner-login LOGIN`    | The Tailscale login of the node's owner (`you@example.com`, `you@github`). Default: the login that approved the machine; needed for a tagged machine (see [Who is the owner](access.md#who-is-the-owner)). Later runs keep it. |
+| `--node-source DIR`      | Install `tn-node` from this checkout instead of PyPI (for contributors; `sudo ./install.sh` in a checkout passes it for you, see [From a checkout](#from-a-checkout-contributors)). |
 | `--tailscale-userspace`  | Run `tailscaled` with its own userspace network stack. Chosen automatically when `/dev/net/tun` is missing (most containers). |
 
 ### Automation
@@ -88,14 +125,15 @@ on its own once it goes offline), save it in a file only root can read, and pass
 
 ```bash
 sudo install -m 600 /dev/null /root/ts-authkey && sudo nano /root/ts-authkey   # paste tskey-...
-sudo ./install.sh --tailscale-authkey-file /root/ts-authkey --hostname my-node
+tn node install --tailscale-authkey-file /root/ts-authkey --hostname my-node
 ```
 
 The installer refuses a key file that others can read (`chmod 600` it), never prints the key,
 and hands it to `tailscale up --auth-key=file:PATH`, so it does not appear in the process list
 either. If there is no `--tailscale-authkey-file`, a `TS_AUTHKEY` environment variable is used
-instead (`sudo --preserve-env=TS_AUTHKEY ./install.sh`; it goes through a temporary 0600 file,
-deleted right after). If the key is wrong, expired, revoked or a one-off key already used,
+instead (with `TS_AUTHKEY` exported, `tn node install` passes it through `sudo`; with the
+one-line install, use `... | sudo --preserve-env=TS_AUTHKEY bash`). It goes through a temporary 0600 file,
+deleted right after. If the key is wrong, expired, revoked or a one-off key already used,
 the script stops with an error. When the machine is already logged in, the key is not used
 (`--hostname` is still applied). Without a key the login link stays the default.
 
@@ -110,10 +148,11 @@ network stack, and `tailscale serve` still publishes `tn-node` on the tailnet ov
    package manager), then creates two system users, `tn-engine` and `tn-node`, with no
    login shell.
 2. Downloads a pinned version of [uv](https://docs.astral.sh/uv/) and checks its SHA-256.
-3. Installs a pinned Python and the pinned engine version with pinned exchange connectors
-   (Hyperliquid, dYdX, Aster, Lighter, EVEDEX: `tribulnation-sdk[aster,lighter,evedex,...]`)
-   in `/opt/tn/engine-<version>-<id>` (linked as `/opt/tn/engine`), and `tn-node` in
-   `/opt/tn/node`. The libraries they depend on are not locked: each install takes the
+3. Installs a pinned Python and the pinned engine version, with its `strategies` extra and
+   pinned exchange connectors
+   (Hyperliquid, dYdX, Aster, Lighter, EVEDEX: `tribulnation-sdk[aster,lighter,evedex,...]`),
+   in `/opt/tn/engine-<version>-<id>` (linked as `/opt/tn/engine`), and `tribulnation-node`
+   at the installer's own version from PyPI in `/opt/tn/node` (linked as `/usr/local/bin/tn`). The libraries they depend on are not locked: each install takes the
    newest versions their version ranges allow on PyPI that day.
 4. Writes the engine config to `/var/lib/tn-engine/engine.toml` (only the first time),
    `/etc/tn-engine/credentials.env` for secrets (owned by root, readable by the
@@ -175,9 +214,14 @@ your tailnet until you log it in again. To avoid that, open the
 
 ## Update
 
+Upgrade the package, then run the installer again (add `--engine-version X.Y.Z` for an engine
+other than the one the release pins):
+
 ```bash
-cd node && git pull && sudo ./install.sh --engine-version X.Y.Z
+uv tool upgrade tribulnation-node && tn node install     # or: pipx upgrade tribulnation-node
 ```
+
+or run the one-line install again. From a checkout: `git pull && sudo ./install.sh`.
 
 The new engine goes into its own folder, the engine restarts on it, and the old folder is
 removed. On stop, the engine cancels its open orders (it has up to 75 seconds). If the new
@@ -187,9 +231,12 @@ error and the old engine keeps running untouched.
 ## Uninstall
 
 ```bash
-sudo ./uninstall.sh           # removes the services and programs, keeps /var/lib/tn-engine
-sudo ./uninstall.sh --purge   # also deletes the engine config, secrets and database
+tn node uninstall           # removes the services and programs, keeps /var/lib/tn-engine
+tn node uninstall --purge   # also deletes the engine config, secrets and database
 ```
+
+Like `tn node install`, it runs as root through `sudo`. (The `tn` you installed with uv or
+pipx stays: `uv tool uninstall tribulnation-node`.)
 
 Tailscale stays installed. To remove the machine from your tailnet too:
 `sudo tailscale logout && sudo apt-get remove -y tailscale`.

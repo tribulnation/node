@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-INSTALL = Path(__file__).resolve().parent.parent / 'install.sh'
+INSTALL = (
+  Path(__file__).resolve().parent.parent / 'src/tribulnation/node/installer/install.sh'
+)
 KEY = 'tskey-auth-kTEST1CNTRL-ThisIsNotARealKey0123456789'
 
 pytestmark = pytest.mark.skipif(
@@ -122,7 +124,7 @@ def test_step_counts_match_the_numbered_steps():
 
 def test_tn_ctl_path_is_enabled_after_its_units_are_installed():
   text = INSTALL.read_text()
-  install = text.index('install -m 644 "$REPO_DIR/systemd/$unit"')
+  install = text.index('install -m 644 "$INSTALLER_DIR/systemd/$unit"')
   reload = text.index('systemctl daemon-reload', install)
   enable = text.index('systemctl enable -q --now tn-ctl.path', reload)
   assert install < reload < enable
@@ -212,3 +214,30 @@ def test_owner_login_written_to_node_toml_and_kept():
   assert text.index('write_node_toml', derived) < text.index(
     'systemctl restart tn-node', derived
   )
+
+
+def test_node_source_must_be_a_checkout(tmp_path: Path):
+  r = run('--node-source', str(tmp_path), '--no-tailscale')
+  assert r.returncode == 1
+  assert 'no pyproject.toml' in r.stderr
+
+
+@pytest.mark.parametrize('url', ['not a url', 'http://plain.example/simple/'])
+def test_test_index_url_is_checked(url: str):
+  r = run('--no-tailscale', env={'TN_NODE_INDEX_URL': url})
+  assert r.returncode == 1
+  assert 'bad TN_NODE_INDEX_URL' in r.stderr
+
+
+def test_node_comes_from_pypi_at_the_package_version_unless_a_checkout_is_given():
+  text = INSTALL.read_text()
+  assert 'node_args=("tribulnation-node==$NODE_VERSION")' in text
+  assert 'node_args=(--reinstall-package tribulnation-node "$NODE_SOURCE")' in text
+  # The test index is used only when TN_NODE_INDEX_URL is set; PyPI is the default.
+  assert 'NODE_INDEX_URL="${TN_NODE_INDEX_URL:-}"' in text
+  assert '[[ -z "$NODE_INDEX_URL" ]] || node_args=(--index' in text
+
+
+def test_engine_is_installed_with_its_strategies_extra():
+  text = INSTALL.read_text()
+  assert 'engine_reqs=("tribulnation-engine[strategies]==$ENGINE_VERSION"' in text

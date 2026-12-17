@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Remove a Tribulnation node installed by install.sh.
+# Remove a Tribulnation node installed by `tn node install`.
 #
-#   sudo ./uninstall.sh            keeps /var/lib/tn-engine, /etc/tn-engine and /var/lib/tn-ctl (config, secrets, database)
-#   sudo ./uninstall.sh --purge    deletes it too
+#   sudo tn node uninstall            keeps /var/lib/tn-engine, /etc/tn-engine and /var/lib/tn-ctl (config, secrets, database)
+#   sudo tn node uninstall --purge    deletes it too
 #
 # Tailscale itself stays installed and logged in, if it was installed.
 set -euo pipefail
@@ -11,9 +11,9 @@ PURGE=0
 case "${1:-}" in
   --purge) PURGE=1 ;;
   "") ;;
-  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
-[[ $EUID -eq 0 ]] || { echo "Error: run as root (sudo ./uninstall.sh)" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Error: run as root (sudo tn node uninstall)" >&2; exit 1; }
 
 if command -v tailscale >/dev/null; then
   tailscale serve --https=443 off >/dev/null 2>&1 || true

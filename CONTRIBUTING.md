@@ -15,7 +15,7 @@ uv venv -p 3.12 && uv pip install -e '.[test]' ruff pyright
 - Format and lint: `ruff format .`, `ruff check .` (reads `ruff.toml`)
 - Type checking: `pyright` (reads `pyrightconfig.json`)
 - Tests: `pytest`
-- Shell scripts: `shellcheck -x install.sh uninstall.sh lib/progress.sh`
+- Shell scripts: `shellcheck -x install.sh src/tribulnation/node/installer/{install,uninstall}.sh src/tribulnation/node/installer/lib/progress.sh`
 
 CI runs all of these on every pull request (`.github/workflows/check.yml`). The tests don't need a node: nothing in them installs packages, starts services or talks to Tailscale.
 
@@ -23,9 +23,8 @@ CI runs all of these on every pull request (`.github/workflows/check.yml`). The 
 
 ```
 src/tribulnation/node/   # the tn-node service and the `tn node` commands
-systemd/                 # the units install.sh installs
-lib/progress.sh          # the installer's step and progress output
-install.sh, uninstall.sh # the installer
+  installer/             # the installer `tn node install` runs (shipped in the package)
+install.sh               # the one-line installer (or, run from a checkout, installs it)
 docs/                    # user docs
 tests/
 ```
