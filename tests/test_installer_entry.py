@@ -38,7 +38,9 @@ def test_bundled_scripts_resolve_from_the_package():
     'install.sh',
     'uninstall.sh',
     'lib/progress.sh',
+    'lib/firewall.sh',
     'systemd/tn-node.service',
+    'systemd/tn-firewall.service',
   ):
     assert Path(cli.installer_script(name)).is_file(), name
 

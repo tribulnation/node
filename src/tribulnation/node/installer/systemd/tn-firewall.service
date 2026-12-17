@@ -1,0 +1,51 @@
+# tn-firewall, installed by install.sh: loads the node's own nftables table (inet tn_node)
+# so that only user or group tn-node can connect to tn-engine on 127.0.0.1:312; any other
+# local program, plain root included, gets a TCP reset (the engine has no login of its own,
+# see docs/security.md).
+# tn-engine.service requires it: the engine does not start if the table cannot be loaded.
+#
+# It touches only table inet tn_node (the file replaces that table in one transaction):
+# ufw, docker, tailscale and anything else keep their own tables. To load an edited file,
+# or to put the table back after something flushed the whole ruleset:
+#   systemctl reload tn-firewall
+# (a reload does not restart the engine; a restart or stop of this unit stops or restarts
+# tn-engine too, because tn-engine requires it).
+[Unit]
+Description=Tribulnation node firewall (only tn-node reaches tn-engine)
+# After nftables.service: its /etc/nftables.conf usually starts with "flush ruleset". For the
+# same reason a restart of nftables.service (an upgrade of the package does one) restarts
+# this unit (and so tn-engine) after it, and a reload of it reloads this one: the table is
+# put back instead of silently gone. A stop of nftables.service (it flushes everything)
+# stops this unit and the engine with it.
+After=nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+Before=tn-engine.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/tn-node/nft/tn-node.nft
+ExecReload=/usr/sbin/nft -f /etc/tn-node/nft/tn-node.nft
+# "-": the table may be gone already (a flushed ruleset); stopping still succeeds.
+ExecStop=-/usr/sbin/nft delete table inet tn_node
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
