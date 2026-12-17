@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="index.md">Docs</a></td>
+<td align="center"><a href="install.md">Install</a></td>
+<td align="center"><b>Accounts</b></td>
+<td align="center"><a href="access.md">Access</a></td>
+<td align="center"><a href="security.md">Security</a></td>
+<td align="center"><a href="acl.md">Access rule</a></td>
+<td align="center"><a href="development.md">Development</a></td>
+</tr></table>
+<!-- /github-only -->
+
 # Exchange accounts
 
 The Terminal's `/execution/accounts` page adds and removes the engine's exchange accounts
@@ -60,3 +72,11 @@ removed it. Logs: `journalctl -u tn-ctl`.
 
 This store and helper are interim: once the engine has its own accounts API, credentials
 move there.
+
+<!-- next -->
+
+---
+
+← [Install](install.md) · **Next:** [Access: routes, tokens and scopes](access.md) →
+
+<!-- /next -->

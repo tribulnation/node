@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><b>Docs</b></td>
+<td align="center"><a href="install.md">Install</a></td>
+<td align="center"><a href="accounts.md">Accounts</a></td>
+<td align="center"><a href="access.md">Access</a></td>
+<td align="center"><a href="security.md">Security</a></td>
+<td align="center"><a href="acl.md">Access rule</a></td>
+<td align="center"><a href="development.md">Development</a></td>
+</tr></table>
+<!-- /github-only -->
+
 # Tribulnation node
 
 A Tribulnation node runs the [Tribulnation engine](https://github.com/tribulnation/engine)
@@ -31,3 +43,11 @@ You run the node's commands as `tn node ...` (`tn node status`, `tn node token .
 - [Security](security.md): what is exposed, what `tn-node` refuses, how the services are separated
 - [Tailscale access rule](acl.md): optionally isolate the node in a shared tailnet
 - [Development](development.md): tests, checks, CI and releases
+
+<!-- next -->
+
+---
+
+**Next:** [Install](install.md) →
+
+<!-- /next -->

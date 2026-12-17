@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="index.md">Docs</a></td>
+<td align="center"><a href="install.md">Install</a></td>
+<td align="center"><a href="accounts.md">Accounts</a></td>
+<td align="center"><a href="access.md">Access</a></td>
+<td align="center"><b>Security</b></td>
+<td align="center"><a href="acl.md">Access rule</a></td>
+<td align="center"><a href="development.md">Development</a></td>
+</tr></table>
+<!-- /github-only -->
+
 # Security
 
 How the node is put together so that only you can drive your engine. To report a
@@ -33,3 +45,11 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   machine itself, and it changes accounts or restarts the engine only by queuing a request
   that `tn-ctl` validates. The engine cannot reach the cloud metadata address
   (`169.254.169.254`).
+
+<!-- next -->
+
+---
+
+← [Access: routes, tokens and scopes](access.md) · **Next:** [Optional: isolate the node with a Tailscale access rule](acl.md) →
+
+<!-- /next -->

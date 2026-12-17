@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="index.md">Docs</a></td>
+<td align="center"><b>Install</b></td>
+<td align="center"><a href="accounts.md">Accounts</a></td>
+<td align="center"><a href="access.md">Access</a></td>
+<td align="center"><a href="security.md">Security</a></td>
+<td align="center"><a href="acl.md">Access rule</a></td>
+<td align="center"><a href="development.md">Development</a></td>
+</tr></table>
+<!-- /github-only -->
+
 # Install
 
 ## Requirements
@@ -256,3 +268,11 @@ Tailscale stays installed. To remove the machine from your tailnet too:
 | `/etc/systemd/system/tn-*`         | The systemd units (`tn-engine`, `tn-node`, `tn-ctl.service`, `tn-ctl.path`) |
 | `/opt/tn/`                         | uv, Python, the engine and `tn-node`       |
 | `/var/log/tn-install.log`          | Full output of every installer run, root only |
+
+<!-- next -->
+
+---
+
+← [Tribulnation node](index.md) · **Next:** [Exchange accounts](accounts.md) →
+
+<!-- /next -->

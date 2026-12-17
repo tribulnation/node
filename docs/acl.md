@@ -1,3 +1,15 @@
+<!-- github-only -->
+<table><tr>
+<td align="center"><a href="index.md">Docs</a></td>
+<td align="center"><a href="install.md">Install</a></td>
+<td align="center"><a href="accounts.md">Accounts</a></td>
+<td align="center"><a href="access.md">Access</a></td>
+<td align="center"><a href="security.md">Security</a></td>
+<td align="center"><b>Access rule</b></td>
+<td align="center"><a href="development.md">Development</a></td>
+</tr></table>
+<!-- /github-only -->
+
 # Optional: isolate the node with a Tailscale access rule
 
 By default every device in a tailnet can reach every other device. That is fine for a
@@ -47,3 +59,11 @@ If your policy still has the default "allow all" rule
 changes nothing.
 
 To keep SSH over Tailscale for yourself, add `"tcp:22"` to the `ip` list.
+
+<!-- next -->
+
+---
+
+← [Security](security.md) · **Next:** [Development](development.md) →
+
+<!-- /next -->
