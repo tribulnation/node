@@ -1,5 +1,8 @@
-# The Tribulnation engine, installed by install.sh. Listens on 127.0.0.1:3121 only;
-# tn-node is the only way in from outside.
+# The Tribulnation engine, installed by install.sh. Listens on 127.0.0.1:312 only;
+# tn-node is the only way in from outside. It has no login of its own, so tn-firewall.service
+# (required: no engine without it) lets only user or group tn-node connect to that port.
+# The port is below 1024 so that no other local user can bind it while the engine restarts
+# (and answer tn-node in its place): CAP_NET_BIND_SERVICE is the engine's only capability.
 #
 # Stop: SIGTERM, then each task's shutdown() cancels its orders within --shutdown-timeout;
 # the launcher stops the manager, then the gateway, each up to --shutdown-timeout, so
@@ -12,7 +15,8 @@
 [Unit]
 Description=Tribulnation engine
 Wants=network-online.target
-After=network-online.target
+Requires=tn-firewall.service
+After=network-online.target tn-firewall.service
 StartLimitIntervalSec=1800
 StartLimitBurst=10
 
@@ -58,8 +62,8 @@ RestrictRealtime=yes
 RestrictNamespaces=yes
 LockPersonality=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # The engine talks to exchanges, so outbound internet stays open; cloud metadata does not.
 IPAddressDeny=169.254.169.254

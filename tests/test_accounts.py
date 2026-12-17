@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from door_fakes import PEER_IP, serve_app
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 from starlette.testclient import TestClient
@@ -22,13 +23,16 @@ from starlette.testclient import TestClient
 from tribulnation.node import accounts as acc
 from tribulnation.node.accounts import Invalid, Values
 from tribulnation.node.accounts_api import CtlClient
-from tribulnation.node.app import create_app
 from tribulnation.node.config import Config
 from tribulnation.node.ctl import Ctl
 
 ALLOWED = 'https://app.tribulnation.com'
 OWNER_LOGIN = 'owner@example.com'
-OWNER_HEADERS = {'origin': ALLOWED, 'tailscale-user-login': OWNER_LOGIN}
+OWNER_HEADERS = {
+  'origin': ALLOWED,
+  'tailscale-user-login': OWNER_LOGIN,
+  'x-forwarded-for': PEER_IP,
+}
 OWNER = '0x' + '11' * 20
 AGENT_KEY = '0x' + '4c' * 32  # dummy
 AGENT_ADDR = Account.from_key(AGENT_KEY).address
@@ -532,7 +536,7 @@ def node(tmp_path):
     tailscale_socket='/x', ctl_timeout=5.0, restart_timeout=5.0, owner_login=OWNER_LOGIN
   )
   client = CtlClient(ctl.requests_dir, ctl.state_dir, poll=0.01)
-  app = create_app(cfg, transport=httpx.MockTransport(health.handler), ctl=client)
+  app = serve_app(cfg, transport=httpx.MockTransport(health.handler), ctl=client)
   with TestClient(app) as c:
     c.headers.update(OWNER_HEADERS)
     yield c, ctl, health, engine
@@ -661,7 +665,7 @@ def test_http_write_guards(node):
 def test_http_helper_missing(tmp_path):
   cfg = Config(tailscale_socket='/x', ctl_timeout=0.3, owner_login=OWNER_LOGIN)
   client = CtlClient(tmp_path / 'requests', tmp_path / 'ctl', poll=0.01)
-  app = create_app(
+  app = serve_app(
     cfg, transport=httpx.MockTransport(lambda r: httpx.Response(503)), ctl=client
   )
   with TestClient(app) as c:

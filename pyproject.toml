@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tribulnation-node"
-version = "0.2.0"
+version = "0.2.1"
 description = "Run the Tribulnation engine on your own machine, reachable only over your tailnet"
 readme = "README.md"
 license = "MIT"

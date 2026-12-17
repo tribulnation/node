@@ -1,6 +1,9 @@
 # tn-node, installed by install.sh: the small control plane in front of the engine.
-# Listens on 127.0.0.1:8795; `tailscale serve` publishes it on your tailnet over HTTPS.
-# It only needs loopback (the engine, tailscale serve) and the tailscaled socket.
+# Listens on 127.0.0.1:8795 (local tools, tokens only) and on /run/tn-node/door.sock, which
+# `tailscale serve` publishes on your tailnet over HTTPS. Only root (tailscaled) and tn-node
+# can reach that socket (0600 in this 0700 RuntimeDirectory), so only there does tn-node
+# trust the Tailscale-User-Login header that makes a browser the owner.
+# It only needs loopback (the engine), its socket and the tailscaled socket.
 # Account changes and engine restarts go through tn-ctl (a root helper started by
 # tn-ctl.path): tn-node only drops request files in its own /var/lib/tn-node/requests.
 [Unit]
@@ -17,6 +20,8 @@ RestartSec=3
 UMask=0077
 StateDirectory=tn-node
 StateDirectoryMode=0700
+RuntimeDirectory=tn-node
+RuntimeDirectoryMode=0700
 
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -12,7 +12,7 @@ set -euo pipefail
 # This script ships inside the tribulnation-node package; `tn node install` runs it as root.
 # It installs tn-node $NODE_VERSION from PyPI into /opt/tn/node (keep NODE_VERSION equal to the
 # package version), or, with --node-source DIR, from a checkout (for contributors).
-NODE_VERSION="0.2.0"
+NODE_VERSION="0.2.1"
 ENGINE_VERSION="0.14.1"
 PYTHON_VERSION="3.12.15"
 # Exchange connectors installed next to the engine, pinned like the engine itself. The
@@ -34,7 +34,15 @@ UV_SHA256_aarch64="9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102
 DEFAULT_ORIGINS=("https://app.tribulnation.com")
 
 NODE_PORT=8795
-ENGINE_PORT=3121
+# tailscale serve's target: only root and tn-node can connect (tn-node.service makes its
+# folder). tn-node believes Tailscale-User-Login only on this socket, never on NODE_PORT.
+NODE_SOCKET=/run/tn-node/door.sock
+# The engine's port is below 1024: only root can bind it, so no local user can take it
+# while the engine restarts and answer tn-node in its place. tn-engine.service gives the
+# engine CAP_NET_BIND_SERVICE for it. Nodes installed by 0.2.0 or earlier used 3121
+# (OLD_ENGINE_PORT); a rerun moves their engine.toml.
+ENGINE_PORT=312
+OLD_ENGINE_PORT=3121
 OPT=/opt/tn
 ENGINE_HOME=/var/lib/tn-engine
 NODE_ETC=/etc/tn-node
@@ -76,6 +84,9 @@ done
 
 # shellcheck source=src/tribulnation/node/installer/lib/progress.sh
 . "$INSTALLER_DIR/lib/progress.sh"
+unset NFT   # the firewall is checked and loaded with /usr/sbin/nft, as tn-firewall.service does
+# shellcheck source=src/tribulnation/node/installer/lib/firewall.sh
+. "$INSTALLER_DIR/lib/firewall.sh"
 
 die() { say_err "Error: $*"; exit 1; }
 redact() { sed -E 's/tskey-[A-Za-z0-9_-]+/tskey-[redacted]/g'; }
@@ -154,8 +165,8 @@ unset TS_AUTHKEY
 # shellcheck source=/dev/null
 . /etc/os-release
 
-steps=12
-[[ $WITH_TAILSCALE -eq 0 ]] || steps=15
+steps=13
+[[ $WITH_TAILSCALE -eq 0 ]] || steps=16
 progress_init "$steps"
 printf 'options: %s\n' "$ORIG_ARGS"   # log only; the auth key is never an argument
 say "Installing a Tribulnation node (engine $ENGINE_VERSION) in $steps steps."
@@ -178,12 +189,41 @@ missing() {  # missing PKG...: true if any of the Debian packages is not install
   return 1
 }
 
+engine_toml_port() {  # engine_toml_port FILE: the port under [daemon], empty if none
+  awk '
+    /^[[:space:]]*\[/ { sect = $0; sub(/#.*/, "", sect); gsub(/[[:space:]]/, "", sect); next }
+    sect == "[daemon]" && /^[[:space:]]*port[[:space:]]*=/ {
+      v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]*(#.*)?$/, "", v); print v; exit
+    }
+  ' "$1"
+}
+
+engine_toml_set_port() {  # engine_toml_set_port FILE OLD NEW: [daemon] port OLD -> NEW, in one rename
+  local f="$1" tmp
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if ! awk -v old="$2" -v new="$3" '
+      /^[[:space:]]*\[/ { sect = $0; sub(/#.*/, "", sect); gsub(/[[:space:]]/, "", sect) }
+      sect == "[daemon]" && !done && $0 ~ ("^[[:space:]]*port[[:space:]]*=[[:space:]]*" old "[[:space:]]*(#.*)?$") {
+        print "port = " new; done = 1; next
+      }
+      { print }
+    ' "$f" >"$tmp" ||
+     ! chown --reference="$f" "$tmp" ||
+     ! chmod --reference="$f" "$tmp" ||
+     ! mv -f "$tmp" "$f"; then
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
 # --- packages and users ----------------------------------------------------------------
 
-step "Installing base packages (curl, ca-certificates)"
-if missing curl ca-certificates; then
+step "Installing base packages (curl, ca-certificates, nftables)"
+if missing curl ca-certificates nftables; then
+  command -v apt-get >/dev/null ||
+    die "no apt-get here (the installer needs Debian or Ubuntu): install curl, ca-certificates and nftables (the engine firewall needs it), then run tn node install again"
   apt_get update || die "apt-get update failed (network? see the log)"
-  apt_get install -y curl ca-certificates || die "apt-get install curl ca-certificates failed"
+  apt_get install -y curl ca-certificates nftables || die "apt-get install curl ca-certificates nftables failed"
 else
   say "      already installed"
 fi
@@ -296,6 +336,21 @@ socket = "/run/tn-engine/gateway.sock"
 db = "$ENGINE_HOME/engine.db"
 EOF
 fi
+# An engine.toml from 0.2.0 or earlier has the engine on $OLD_ENGINE_PORT, which any local
+# user could take while the engine restarts: move it to $ENGINE_PORT (the [daemon] port only).
+ENGINE_PORT_MOVED=0
+if [[ "$(engine_toml_port "$ENGINE_HOME/engine.toml")" == "$OLD_ENGINE_PORT" ]]; then
+  engine_toml_set_port "$ENGINE_HOME/engine.toml" "$OLD_ENGINE_PORT" "$ENGINE_PORT" ||
+    die "could not move the engine to port $ENGINE_PORT in $ENGINE_HOME/engine.toml (see the log)"
+  ENGINE_PORT_MOVED=1
+  say "      moved the engine from port $OLD_ENGINE_PORT to $ENGINE_PORT (engine.toml)"
+fi
+port_now="$(engine_toml_port "$ENGINE_HOME/engine.toml")"
+[[ "$port_now" == "$ENGINE_PORT" ]] ||
+  die "$ENGINE_HOME/engine.toml has the engine on port ${port_now:-?} under [daemon]; tn-node and its firewall expect $ENGINE_PORT: set \"port = $ENGINE_PORT\" there and run tn node install again"
+unpriv="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)"
+[[ "$unpriv" =~ ^[0-9]+$ && "$unpriv" -gt "$ENGINE_PORT" ]] ||
+  say "      Warning: net.ipv4.ip_unprivileged_port_start is $unpriv here, so any user can bind port $ENGINE_PORT while the engine restarts; set it back to 1024"
 chown tn-engine:tn-engine "$ENGINE_HOME/engine.toml"
 chmod 600 "$ENGINE_HOME/engine.toml"
 # The engine's secrets: loaded by tn-engine.service (EnvironmentFile=), written by tn-ctl.
@@ -338,6 +393,7 @@ write_node_toml() {
 # tn-node config. install.sh rewrites it on every run (pass --origin to change origins).
 host = "127.0.0.1"
 port = $NODE_PORT
+door_socket = "$NODE_SOCKET"
 engine_url = "http://127.0.0.1:$ENGINE_PORT"
 engine_version = "$ENGINE_VERSION"
 $origins_line
@@ -349,10 +405,26 @@ EOF
 }
 write_node_toml
 
+step "Installing the engine firewall (only tn-node reaches port $ENGINE_PORT)"
+# tn-engine has no login on 127.0.0.1:$ENGINE_PORT: without this any local program could
+# skip tn-node's scopes and deny rules. Its own nftables table (lib/firewall.sh), loaded by
+# tn-firewall.service, which tn-engine requires. Written here, loaded before the engine starts.
+fw_need_nft() {  # nft at $NFT, else nftables from apt, else stop: no engine without it
+  [[ -x "$NFT" ]] && return 0
+  command -v apt-get >/dev/null ||
+    die "$NFT not found and no apt-get here: install nftables (the engine firewall needs it), then run tn node install again"
+  { apt_get update && apt_get install -y nftables && [[ -x "$NFT" ]]; } ||
+    die "could not install nftables (see the log); tn-engine does not start without its firewall"
+}
+fw_need_nft
+tn_fw_write "$TN_FW_FILE" "$(id -u tn-node)" "$(id -g tn-node)" "$ENGINE_PORT" ||
+  die "could not write the engine firewall $TN_FW_FILE (nft refused it? see the log)"
+say "      wrote $TN_FW_FILE (table $TN_FW_TABLE)"
+
 # --- systemd ---------------------------------------------------------------------------
 
-step "Installing systemd units (tn-engine, tn-node, tn-ctl)"
-for unit in tn-engine.service tn-node.service tn-ctl.service tn-ctl.path; do
+step "Installing systemd units (tn-firewall, tn-engine, tn-node, tn-ctl)"
+for unit in tn-firewall.service tn-engine.service tn-node.service tn-ctl.service tn-ctl.path; do
   install -m 644 "$INSTALLER_DIR/systemd/$unit" "/etc/systemd/system/$unit"
 done
 run "reloading systemd…" systemctl daemon-reload || die "systemctl daemon-reload failed (see the log)"
@@ -370,11 +442,19 @@ run "enabling tn-ctl.path…" systemctl enable -q --now tn-ctl.path ||
   die "could not enable tn-ctl.path (see: journalctl -u tn-ctl.path)"
 
 step "Starting tn-engine and tn-node (systemd)"
+# The firewall first. A reload when it already runs: the new file replaces the table without
+# restarting the engine (a restart of tn-firewall would restart it, tn-engine requires it).
+systemctl enable -q tn-firewall || die "could not enable tn-firewall (see the log)"
+run "loading the engine firewall…" systemctl reload-or-restart tn-firewall ||
+  die "could not load the engine firewall (see: journalctl -u tn-firewall -n 50); tn-engine does not start without it"
+tn_fw_loaded "$ENGINE_PORT" ||
+  die "the engine firewall (table $TN_FW_TABLE) is not loaded (see: sudo nft list table $TN_FW_TABLE)"
+say "      engine firewall loaded: only user or group tn-node reach 127.0.0.1:$ENGINE_PORT"
 previous="$(readlink "$OPT/engine" 2>/dev/null || true)"
 ln -sfn "$engine_venv" "$OPT/engine"
 systemctl enable -q tn-engine tn-node
 systemctl reset-failed tn-engine tn-node 2>/dev/null || true   # clear an old start-limit hit
-if [[ "$previous" != "$engine_venv" ]]; then
+if [[ "$previous" != "$engine_venv" || $ENGINE_PORT_MOVED -eq 1 ]]; then
   run "restarting tn-engine…" systemctl restart tn-engine
 else
   run "starting tn-engine…" systemctl start tn-engine
@@ -400,10 +480,47 @@ fi
 
 # --- tailscale -------------------------------------------------------------------------
 
+ts_serve_proxies() {  # print every proxy target in `tailscale serve status --json`, one a line
+  tailscale serve status --json 2>/dev/null | "$OPT/node/bin/python" -I -c '
+import json, sys
+def walk(v):
+  if isinstance(v, dict):
+    for k, x in v.items():
+      if k == "Proxy" and isinstance(x, str):
+        print(x)
+      walk(x)
+  elif isinstance(v, list):
+    for x in v:
+      walk(x)
+try:
+  walk(json.load(sys.stdin))
+except ValueError:
+  pass
+'
+}
+ts_serve_targets_door() {  # 443 goes to the door socket and nothing goes to the old TCP target
+  local targets
+  targets="$(ts_serve_proxies)"
+  grep -qxF "unix:$NODE_SOCKET" <<<"$targets" &&
+    ! grep -qE "^http://(127\.0\.0\.1|localhost):$NODE_PORT/?\$" <<<"$targets"
+}
+
+# --no-tailscale on a machine an older install published 127.0.0.1:$NODE_PORT from: the owner
+# header no longer counts there, so move it to the door socket (nothing else changes).
+if [[ $WITH_TAILSCALE -eq 0 ]] && command -v tailscale >/dev/null && test -S "$NODE_SOCKET" &&
+   ts_serve_proxies | grep -qE "^http://(127\.0\.0\.1|localhost):$NODE_PORT/?\$"; then
+  if run "moving tailscale serve to tn-node's door socket…" \
+       tailscale serve --bg --https=443 "unix:$NODE_SOCKET"; then
+    say "      tailscale serve moved from http://127.0.0.1:$NODE_PORT to unix:$NODE_SOCKET"
+  else
+    say "      Warning: could not move tailscale serve to unix:$NODE_SOCKET (see the log)"
+  fi
+fi
+
 if [[ $WITH_TAILSCALE -eq 0 ]]; then
   step_close
   say ""
-  say "Installed in $(fmt_secs "$SECONDS"). Skipped Tailscale (--no-tailscale): tn-node answers on http://127.0.0.1:$NODE_PORT only."
+  say "Installed in $(fmt_secs "$SECONDS"). Skipped Tailscale (--no-tailscale): tn-node answers on http://127.0.0.1:$NODE_PORT (tokens) and $NODE_SOCKET (root only) only."
   exit 0
 fi
 
@@ -575,8 +692,14 @@ if [[ "$(ts_field magicdns)" != "True" || "$(ts_field https)" != "True" ]]; then
   say_err "Then run this script again."
   exit 1
 fi
-run "tailscale serve…" tailscale serve --bg --https=443 "http://127.0.0.1:$NODE_PORT" || \
+wait_until "waiting for tn-node's door socket…" 30 test -S "$NODE_SOCKET" || \
+  die "tn-node did not open $NODE_SOCKET within 30 s. Check: journalctl -u tn-node -n 50"
+# The door socket, not 127.0.0.1:$NODE_PORT (any local process can reach that). A rerun
+# replaces an older node's http://127.0.0.1:$NODE_PORT target here.
+run "tailscale serve…" tailscale serve --bg --https=443 "unix:$NODE_SOCKET" || \
   die "tailscale serve failed (see the log)"
+ts_serve_targets_door ||
+  die "tailscale serve does not point at unix:$NODE_SOCKET (see: tailscale serve status)"
 dns="$(ts_field dns)"
 # Ask for the certificate now (it is cached for serve), so the first request is fast. The copy
 # written here is deleted right away.

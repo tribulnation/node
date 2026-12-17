@@ -16,25 +16,48 @@ def app() -> None:
 @app.command()
 @click.option('--config', 'path', help='Config file (default /etc/tn-node/node.toml).')
 def serve(path: str | None) -> None:
-  """Serve the API on the configured local address."""
-  import uvicorn
+  """Serve the API on the configured local address (tokens only) and on the door socket
+  that `tailscale serve` connects to (tokens, and the owner's browser)."""
+  import asyncio
+  import logging.config
 
   from .app import create_app
+  from .listeners import serve as serve_both
 
   cfg = Config.load(path)
+  logging.config.dictConfig(log_config())
   try:
     asgi = create_app(cfg)
-  except ValueError as e:
+    asyncio.run(
+      serve_both(
+        asgi,
+        host=cfg.host,
+        port=cfg.port,
+        door_socket=cfg.door_socket,
+        log_level='info',
+        log_config=None,  # set up above, once for both servers
+        proxy_headers=False,
+        server_header=False,
+      )
+    )
+  except (ValueError, OSError) as e:
     click.echo(f'error: {e}', err=True)
     sys.exit(1)
-  uvicorn.run(
-    asgi,
-    host=cfg.host,
-    port=cfg.port,
-    log_level='info',
-    proxy_headers=False,
-    server_header=False,
-  )
+
+
+def log_config() -> dict:
+  """uvicorn's default logging, plus tn-node's own logger (the door's refusal notes)."""
+  import copy
+
+  from uvicorn.config import LOGGING_CONFIG
+
+  cfg = copy.deepcopy(LOGGING_CONFIG)
+  cfg['loggers']['tribulnation.node'] = {
+    'handlers': ['default'],
+    'level': 'INFO',
+    'propagate': False,
+  }
+  return cfg
 
 
 @app.command()

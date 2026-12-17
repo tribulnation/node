@@ -35,11 +35,23 @@ tagged machine belongs to no user; without it the node works with tokens only). 
 is the owner's when it comes from an allowed origin (the Terminal) **and** `tailscale
 serve` says it was sent from a device logged in as that login: serve adds a
 `Tailscale-User-Login` header to requests from users' devices, removes any copy the client
-sent, and adds none for tagged devices. `tn-node` listens on loopback only (it refuses to
-start otherwise), so from the tailnet the header can only come from serve. The Origin
-header alone proves nothing (any program on the tailnet can send one); a request with an
-allowed origin but no owner login is `401`. Anyone with a shell on the node itself can reach
-`127.0.0.1` and is trusted like root there.
+sent, and adds none for tagged devices. `tn-node` believes that header only on requests
+that come in on its door socket, `/run/tn-node/door.sock`, which is what `tailscale serve`
+points at: the socket is mode 600, owned by `tn-node`, in a folder only `tn-node` may enter
+(`RuntimeDirectory=tn-node`, mode 700), so only root (tailscaled) and `tn-node` can connect.
+On `127.0.0.1:8795`, which any process on the machine can reach, every `Tailscale-*`
+header is dropped and only tokens work. tailscaled also answers on the node's own
+Tailscale IPs for programs on the node itself, and it labels such a request with the login
+that logged the machine in, which is the owner. So the owner header also needs
+`X-Forwarded-For` (set by tailscaled to the connection's source, replacing any copy the
+client sent) to be another device's address, not one of the node's own Tailscale IPs
+(read from tailscaled's local API; when they cannot be read, nobody is the owner until
+they can). Together these mean a program on the node cannot pass for the owner through
+`tn-node`. The Origin header alone proves nothing (any program on the tailnet can send
+one); a request with an allowed origin but no owner login is `401`. Root on the node can
+still do anything (it can connect to the socket, or read the token store). Tailscale
+identity is per login, not per device: every device logged in to Tailscale as the owner's
+login, and every program on those devices, is the owner.
 
 ## Who is calling
 

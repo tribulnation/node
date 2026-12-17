@@ -8,7 +8,9 @@ and scopes: see :class:`Door`. Today's unprefixed paths (``/api/*``, ``/api/node
 
 import asyncio
 import contextlib
+import ipaddress
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -27,6 +29,7 @@ from starlette.websockets import WebSocket
 from . import __version__
 from .accounts_api import CtlClient, account_routes
 from .config import Config, is_loopback
+from .listeners import DOOR_SOCKET, LISTENER_KEY, check_door_socket_path
 from .rules import (
   ENGINE_PREFIX,
   ENGINE_WS_PATH,
@@ -47,6 +50,10 @@ from .tokens import TokenStore, token_routes
 
 _METHODS = ['GET', 'PUT', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']
 _PASS_HEADERS = ('content-type',)
+log = logging.getLogger('tribulnation.node')
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+SelfAddresses = Callable[[], Awaitable[frozenset[IPAddress] | None]]
+"""Returns this machine's own Tailscale IPs, or ``None`` when unknown."""
 
 WsConnect = Callable[[str], Awaitable[Any]]
 """Opens the engine WebSocket; returns an object with ``send``, ``recv`` and ``close``."""
@@ -66,10 +73,19 @@ class Door:
     or expired token gets 401, a good one gives the token's scopes (with or without an
     allowed Origin).
   - No token, an allowed ``Origin`` and ``Tailscale-User-Login`` equal to the configured
-    ``owner_login``: the owner (Terminal in the browser), all scopes. `tailscale serve` sets
-    that header for requests from a tailnet user's device and removes any copy the client
-    sent, and tn-node listens on loopback only, so the header cannot be forged from the
-    tailnet. The Origin alone is not enough (any tailnet peer can send one).
+    ``owner_login``, on a request that came in on the door socket: the owner (Terminal in
+    the browser), all scopes. `tailscale serve` sets that header for requests from a
+    tailnet user's device and removes any copy the client sent, and only root's tailscaled
+    can connect to the door socket (see ``listeners.py``). On loopback TCP, which every
+    local process can reach, the ``Tailscale-*`` headers are dropped before anything reads
+    them: only tokens work there. The Origin alone is never enough (any tailnet peer can
+    send one).
+    tailscaled also serves on this machine's own Tailscale IPs for local programs, and it
+    gives a connection from the machine itself the identity of the user who logged the
+    machine in, i.e. the owner. So the owner path also needs ``X-Forwarded-For`` (which
+    tailscaled always sets to the connection's source, replacing a client's copy) to be
+    one peer address that is not one of this machine's own (``self_addresses``, from
+    tailscaled's LocalAPI); unknown own addresses mean no owner (fail closed).
   - Otherwise: 401, except for the public ``/status``.
   - Then the scope check (403), and the deprecated unprefixed paths are rewritten to their
     prefixed form (``/api/*`` -> ``/engine/api/*``, ``/api/node/*`` -> ``/node/*``).
@@ -84,20 +100,49 @@ class Door:
     allowed: tuple[str, ...],
     tokens: TokenStore,
     owner_login: str | None = None,
+    self_addresses: SelfAddresses | None = None,
   ):
     self.app = app
     self.allowed = set(allowed)
     self.tokens = tokens
     self.owner_login = (owner_login or '').strip().lower() or None
+    self.self_addresses = self_addresses
 
   def is_owner(self, headers: Headers) -> bool:
-    """The request is from the owner's Tailscale login (header set by `tailscale serve`)."""
+    """The request is from the owner's Tailscale login (header set by `tailscale serve`).
+    Only for requests from the door socket: the caller checks that first."""
     login = _ts_login(headers.get(TS_LOGIN_HEADER))
     return self.owner_login is not None and login == self.owner_login
+
+  async def from_peer(self, headers: Headers) -> bool:
+    """tailscaled proxied this request for another tailnet device, not for a program on
+    this machine that dialled the machine's own Tailscale IP (tailscaled would give that
+    one the owner's login too). ``X-Forwarded-For`` is tailscaled's: it replaces any copy
+    the client sent with the connection's source address. Fails closed."""
+    values = headers.getlist('x-forwarded-for')
+    if len(values) != 1 or self.self_addresses is None:
+      return False
+    ip = _plain_address(values[0])
+    if ip is None or ip.is_loopback or ip.is_unspecified:
+      return False
+    own = await self.self_addresses()
+    if not own:
+      log.warning("owner request refused: this machine's Tailscale IPs are unknown")
+      return False
+    if ip in own:
+      log.warning(
+        'owner request refused: it came from this machine itself (%s), not from a device',
+        ip,
+      )
+      return False
+    return True
 
   async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
     if scope['type'] not in ('http', 'websocket'):
       return await self.app(scope, receive, send)
+    via_serve = scope.get(LISTENER_KEY) == DOOR_SOCKET
+    if not via_serve:
+      scope = {**scope, 'headers': _without_tailscale_headers(scope['headers'])}
     ws = scope['type'] == 'websocket'
     headers = Headers(scope=scope)
     origin = headers.get('origin')
@@ -154,7 +199,12 @@ class Door:
       if rec is None:
         return await refuse(401, 'invalid, revoked or expired token')
       caller = Caller('token', frozenset(rec.scopes), rec.id, rec.name)
-    elif origin is not None and self.is_owner(headers):
+    elif (
+      via_serve
+      and origin is not None
+      and self.is_owner(headers)
+      and await self.from_peer(headers)
+    ):
       caller = OWNER_CALLER
     elif path in PUBLIC_PATHS:
       caller = None
@@ -184,7 +234,41 @@ class Door:
     await self.app(scope, receive, out)
 
 
+_NAT64 = ipaddress.ip_network('64:ff9b::/96')
+_V4_COMPAT = ipaddress.ip_network('::/96')
+
+
+def _plain_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+  """``value`` as one plain address, with an IPv4 address written in IPv6 form (v4-mapped,
+  NAT64, v4-compatible, 6to4, Teredo) turned back into IPv4, so the node's own addresses
+  can't be spelled another way. None (refuse) for anything else, an IPv6 zone ID included:
+  tailscaled never sends one."""
+  try:
+    ip = ipaddress.ip_address(value.strip())
+  except ValueError:
+    return None
+  if not isinstance(ip, ipaddress.IPv6Address):
+    return ip
+  if ip.scope_id is not None:
+    return None
+  if ip.ipv4_mapped is not None:
+    return ip.ipv4_mapped
+  if ip in _NAT64 or (ip in _V4_COMPAT and int(ip) > 1):
+    return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+  if ip.sixtofour is not None:
+    return ip.sixtofour
+  if ip.teredo is not None:
+    return ip.teredo[1]
+  return ip
+
+
 TS_LOGIN_HEADER = 'tailscale-user-login'
+
+
+def _without_tailscale_headers(headers: Any) -> list[tuple[bytes, bytes]]:
+  """``headers`` (ASGI) without any ``Tailscale-*`` header: off the door socket, they are
+  whatever a local process chose to send."""
+  return [(k, v) for k, v in headers if not k.lower().startswith(b'tailscale-')]
 
 
 def _ts_login(value: str | None) -> str | None:
@@ -214,15 +298,22 @@ def create_app(
   ws_connect: WsConnect = _default_ws_connect,
   ctl: CtlClient | None = None,
   tokens: TokenStore | None = None,
+  self_addresses: SelfAddresses | None = None,
 ) -> ASGIApp:
-  """Build the app. ``transport``, ``ws_connect``, ``ctl`` and ``tokens`` are swapped in by
-  the tests. Refuses a non-loopback ``host``: the owner check trusts the identity header
-  that only `tailscale serve` (on this machine) can set."""
+  """Build the app. ``transport``, ``ws_connect``, ``ctl``, ``tokens`` and
+  ``self_addresses`` (this machine's Tailscale IPs, by default from tailscaled's LocalAPI)
+  are swapped in by the tests. Refuses a non-loopback ``host``: `tailscale serve` is the
+  only way in from the tailnet.
+
+  The app honours the owner's identity header only on requests marked as from the door
+  socket (:class:`~.listeners.Listener`); ``tn node serve`` wraps it once per listener."""
   if not is_loopback(config.host):
     raise ValueError(
       f'tn-node must listen on loopback only (127.0.0.1 or ::1), not {config.host!r}: '
-      'it trusts the Tailscale identity header that tailscale serve adds'
+      'tailscale serve is the only way in from the tailnet'
     )
+  if config.door_socket is not None:
+    check_door_socket_path(config.door_socket)
   started = time.monotonic()
   engine = httpx.AsyncClient(
     base_url=config.engine_url, transport=transport, timeout=30.0
@@ -327,7 +418,10 @@ def create_app(
     ],
     lifespan=lifespan,
   )
-  return Door(app, config.allowed_origins, tokens, config.owner_login)
+  own = self_addresses or _TailnetSelf(config.tailscale_socket).get
+  return Door(
+    app, config.allowed_origins, tokens, config.owner_login, self_addresses=own
+  )
 
 
 async def _read_body(request: Request) -> bytes:
@@ -340,6 +434,41 @@ async def _read_body(request: Request) -> bytes:
       raise Refused(413, 'body too large')
     chunks.append(chunk)
   return b''.join(chunks)
+
+
+async def _localapi_status(socket: str) -> dict[str, Any]:
+  """``/localapi/v0/status`` from the local tailscaled (any user may read it)."""
+  transport = httpx.AsyncHTTPTransport(uds=socket)
+  async with httpx.AsyncClient(transport=transport, timeout=2.0) as c:
+    r = await c.get('http://local-tailscaled.sock/localapi/v0/status')
+  r.raise_for_status()
+  return json.loads(r.content)
+
+
+class _TailnetSelf:
+  """This machine's own Tailscale IPs, from the local tailscaled API, for
+  :meth:`Door.from_peer`. Cached for a few seconds; a miss (tailscaled down or not logged
+  in) is ``None``, which refuses the owner path, and is retried soon."""
+
+  TTL_HIT = 10.0
+  TTL_MISS = 1.0
+
+  def __init__(self, socket: str):
+    self.socket = socket
+    self.value: frozenset[IPAddress] | None = None
+    self.until = 0.0
+
+  async def get(self) -> frozenset[IPAddress] | None:
+    now = time.monotonic()
+    if now < self.until:
+      return self.value
+    try:
+      ips = (await _localapi_status(self.socket))['Self']['TailscaleIPs']
+      self.value = frozenset(ipaddress.ip_address(str(ip)) for ip in ips) or None
+    except Exception:  # noqa: BLE001 - tailscale missing, not logged in, odd answer
+      self.value = None
+    self.until = now + (self.TTL_HIT if self.value else self.TTL_MISS)
+    return self.value
 
 
 class _TailscaleName:
@@ -364,10 +493,8 @@ class _TailscaleName:
     if now < self.until:
       return self.value or self.fallback
     try:
-      transport = httpx.AsyncHTTPTransport(uds=self.socket)
-      async with httpx.AsyncClient(transport=transport, timeout=2.0) as c:
-        r = await c.get('http://local-tailscaled.sock/localapi/v0/status')
-      self.value = (json.loads(r.content)['Self']['DNSName'] or '').rstrip('.') or None
+      status = await _localapi_status(self.socket)
+      self.value = (status['Self']['DNSName'] or '').rstrip('.') or None
     except Exception:  # noqa: BLE001 - tailscale missing or not logged in
       self.value = None
     self.until = now + (self.TTL_HIT if self.value else self.TTL_MISS)

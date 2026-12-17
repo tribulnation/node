@@ -15,7 +15,7 @@ set -euo pipefail
 main() {
   # Keep these equal to the installer the package ships
   # (src/tribulnation/node/installer/install.sh) and NODE_VERSION to the package version.
-  local NODE_VERSION="0.2.0"
+  local NODE_VERSION="0.2.1"
   local PYTHON_VERSION="3.12.15"
   local UV_VERSION="0.13.15"
   local UV_SHA256_x86_64="0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"

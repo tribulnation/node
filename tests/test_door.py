@@ -9,12 +9,12 @@ import stat
 import httpx
 import pytest
 from click.testing import CliRunner
+from door_fakes import PEER_IP, serve_app
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from test_node import ALLOWED, OWNER_HEADERS, OWNER_LOGIN, FakeEngine, FakeUpstream
 
 from tribulnation.node import tokens as tok_mod
-from tribulnation.node.app import create_app
 from tribulnation.node.cli import app as cli
 from tribulnation.node.config import Config, owner_login_from_status
 from tribulnation.node.tokens import TokenError, TokenStore
@@ -70,7 +70,7 @@ def client(engine, ctl, store, tmp_path):
     tokens_path=str(store.path),
     owner_login=OWNER_LOGIN,
   )
-  app = create_app(
+  app = serve_app(
     cfg, transport=httpx.ASGITransport(app=engine.app), ctl=ctl, tokens=store
   )
   with TestClient(app) as c:
@@ -408,7 +408,7 @@ def test_websocket_scopes(store, toks):
     urls.append(url)
     return FakeUpstream()
 
-  app = create_app(
+  app = serve_app(
     Config(tailscale_socket='/x', owner_login=OWNER_LOGIN),
     ws_connect=connect,
     tokens=store,
@@ -429,7 +429,7 @@ def test_websocket_scopes(store, toks):
       ):
         pass
   assert len(urls) == 4
-  assert urls[0] == 'ws://127.0.0.1:3121/api/ws?streams=a&actor=tn-node'
+  assert urls[0] == 'ws://127.0.0.1:312/api/ws?streams=a&actor=tn-node'
 
 
 # --- tokens: API ----------------------------------------------------------------------------
@@ -611,16 +611,26 @@ def test_cli_lifecycle(tmp_path, monkeypatch):
 
 # --- the owner: allowed Origin + the owner's Tailscale login ---------------------------------
 
+P = {'x-forwarded-for': PEER_IP}
+"""From a tailnet device (tailscaled sets it); the cases below differ only in what they name."""
 NOT_OWNER = {
-  'origin only (spoofed from a tagged device, or not via serve)': {'origin': ALLOWED},
-  'another login': {'origin': ALLOWED, 'tailscale-user-login': 'mallory@example.com'},
-  'empty login': {'origin': ALLOWED, 'tailscale-user-login': ''},
-  'login, no origin': {'tailscale-user-login': OWNER_LOGIN},
+  'origin only (spoofed from a tagged device, or not via serve)': {
+    'origin': ALLOWED,
+    **P,
+  },
+  'another login': {
+    'origin': ALLOWED,
+    'tailscale-user-login': 'mallory@example.com',
+    **P,
+  },
+  'empty login': {'origin': ALLOWED, 'tailscale-user-login': '', **P},
+  'login, no origin': {'tailscale-user-login': OWNER_LOGIN, **P},
   'login as a prefix': {
     'origin': ALLOWED,
     'tailscale-user-login': OWNER_LOGIN + '.evil',
+    **P,
   },
-  'name instead of login': {'origin': ALLOWED, 'tailscale-user-name': OWNER_LOGIN},
+  'name instead of login': {'origin': ALLOWED, 'tailscale-user-name': OWNER_LOGIN, **P},
 }
 
 
@@ -643,7 +653,7 @@ def test_owner_login_is_case_insensitive_and_rfc2047(client):
     '=?utf-8?q?owner=40example.com?=',
   ):
     r = client.get(
-      '/node/tokens', headers={'origin': ALLOWED, 'tailscale-user-login': login}
+      '/node/tokens', headers={'origin': ALLOWED, 'tailscale-user-login': login, **P}
     )
     assert r.status_code == 200, login
 
@@ -667,7 +677,7 @@ def test_public_status_without_owner_keeps_cors(client):
 
 def test_no_owner_login_means_tokens_only(engine, store, toks):
   cfg = Config(tailscale_socket='/x', tokens_path=str(store.path))
-  app = create_app(cfg, transport=httpx.ASGITransport(app=engine.app), tokens=store)
+  app = serve_app(cfg, transport=httpx.ASGITransport(app=engine.app), tokens=store)
   with TestClient(app) as c:
     assert c.get('/engine/api/tasks', headers=OWNER).status_code == 401
     assert c.get('/engine/api/tasks', headers=bearer(toks['read'])).status_code == 200
@@ -677,7 +687,7 @@ def test_websocket_needs_the_owner_login(store):
   async def connect(url):
     raise AssertionError('must not connect')
 
-  app = create_app(
+  app = serve_app(
     Config(tailscale_socket='/x', owner_login=OWNER_LOGIN),
     ws_connect=connect,
     tokens=store,
@@ -696,14 +706,14 @@ def test_websocket_needs_the_owner_login(store):
 )
 def test_refuses_a_non_loopback_address(host):
   with pytest.raises(ValueError, match='loopback'):
-    create_app(Config(host=host, tailscale_socket='/x'))
+    serve_app(Config(host=host, tailscale_socket='/x'))
 
 
 @pytest.mark.parametrize(
   'host', ['127.0.0.1', '127.0.0.2', '::1', '[::1]', 'localhost']
 )
 def test_loopback_addresses_are_fine(host):
-  create_app(Config(host=host, tailscale_socket='/x'))
+  serve_app(Config(host=host, tailscale_socket='/x'))
 
 
 def test_serve_refuses_a_non_loopback_config(tmp_path):

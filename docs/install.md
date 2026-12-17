@@ -20,6 +20,9 @@
   [DNS settings](https://login.tailscale.com/admin/dns) of your tailnet, turn on
   **MagicDNS** and **HTTPS Certificates**. The installer checks this and tells you if
   one is off.
+- A Tailscale version whose `tailscale serve` accepts a `unix:` socket target (the
+  installer checks the result and stops with an error if it doesn't; update Tailscale and
+  rerun).
 - The computer you use the Terminal on must be in the same tailnet (install Tailscale
   there and log in with the same account).
 
@@ -74,27 +77,27 @@ the machine. At the end it prints your node's address, for example
 
 ### What you will see
 
-The installer works in 15 numbered steps (12 with `--no-tailscale`) and prints how long each
+The installer works in 16 numbered steps (13 with `--no-tailscale`) and prints how long each
 took. While a step runs, a line shows the seconds so far and the latest thing it is doing
 (the package being downloaded, for example), so it is never quiet for more than about
 5 seconds. A typical run takes 1 to 3 minutes:
 
 ```text
-Installing a Tribulnation node (engine 0.14.1) in 15 steps.
+Installing a Tribulnation node (engine 0.14.1) in 16 steps.
 Full log: /var/log/tn-install.log
 
-[1/15] Installing base packages (curl, ca-certificates)
+[1/16] Installing base packages (curl, ca-certificates, nftables)
       already installed
       done in 0 s
 
-[2/15] Creating system users tn-engine and tn-node
+[2/16] Creating system users tn-engine and tn-node
       done in 0 s
 ...
-[5/15] Installing the engine (tribulnation-engine 0.14.1)
+[5/16] Installing the engine (tribulnation-engine 0.14.1)
       downloading and installing tribulnation-engine 0.14.1 and its connectors… 5 s  Resolved 107 packages in 1.11s
       done in 9 s
 ...
-[14/15] Logging this machine in to your tailnet
+[15/16] Logging this machine in to your tailnet
 
       Open this link in your browser and approve this machine:
 
@@ -156,8 +159,8 @@ network stack, and `tailscale serve` still publishes `tn-node` on the tailnet ov
 
 ### What the installer does
 
-1. Installs `curl` if it is missing (waiting first if Ubuntu's automatic updates hold the
-   package manager), then creates two system users, `tn-engine` and `tn-node`, with no
+1. Installs `curl` and `nftables` if they are missing (waiting first if Ubuntu's automatic
+   updates hold the package manager), then creates two system users, `tn-engine` and `tn-node`, with no
    login shell.
 2. Downloads a pinned version of [uv](https://docs.astral.sh/uv/) and checks its SHA-256.
 3. Installs a pinned Python and the pinned engine version, with its `strategies` extra and
@@ -170,22 +173,30 @@ network stack, and `tailscale serve` still publishes `tn-node` on the tailnet ov
    `/etc/tn-engine/credentials.env` for secrets (owned by root, readable by the
    `tn-engine` group, mode 640; loaded by `tn-engine.service`), and the `tn-node` config to
    `/etc/tn-node/node.toml`. On a node set up before this file existed, it moves the
-   secrets from `/var/lib/tn-engine/.env` into it and leaves `.env` empty.
-5. Installs the systemd units `tn-engine`, `tn-node`, `tn-ctl.service` and `tn-ctl.path`,
-   reloads systemd, enables `tn-ctl.path` (the root helper for account changes, see
-   [Exchange accounts](accounts.md)), then starts `tn-engine` and `tn-node` and
+   secrets from `/var/lib/tn-engine/.env` into it and leaves `.env` empty. On a node
+   installed by 0.2.0 or earlier, it moves the engine from port 3121 to 312 in
+   `engine.toml` (the `[daemon]` port only) and restarts the engine; any other port there
+   stops the installer, since `tn-node` and the firewall expect 312.
+5. Writes the engine firewall, `/etc/tn-node/nft/tn-node.nft`: an nftables table of its
+   own, `inet tn_node`, that lets only user or group `tn-node` connect to the engine's port
+   (see [Security](security.md)).
+6. Installs the systemd units `tn-firewall`, `tn-engine`, `tn-node`, `tn-ctl.service` and
+   `tn-ctl.path`, reloads systemd, enables `tn-ctl.path` (the root helper for account
+   changes, see [Exchange accounts](accounts.md)), loads the firewall (`tn-firewall`;
+   `tn-engine` does not start without it), then starts `tn-engine` and `tn-node` and
    waits until the engine reports healthy.
-6. Installs Tailscale from its official apt repository (userspace networking when there is
+7. Installs Tailscale from its official apt repository (userspace networking when there is
    no `/dev/net/tun`), runs `tailscale up` (the login link, or the auth key), checks MagicDNS
    and HTTPS, then runs
-   `tailscale serve --bg --https=443 http://127.0.0.1:8795` so that `tn-node` is
-   published on your tailnet with a real HTTPS certificate, and fetches that certificate
+   `tailscale serve --bg --https=443 unix:/run/tn-node/door.sock` so that `tn-node`'s door
+   socket is published on your tailnet with a real HTTPS certificate (a rerun moves an
+   older install's `http://127.0.0.1:8795` target there, with `--no-tailscale` too), and fetches that certificate
    right away (`tailscale cert`) so the first request is fast. It writes the tailnet name
    into `node.toml` (`tailscale_dns_name`, the fallback for `/status` when tailscaled does
    not answer) and checks that `GET /status` reports it.
 
 Running the script again is safe: it keeps your engine config and data, restarts the
-engine only when its version changes, and always restarts `tn-node` (a second or two
+engine only when its version (or its port) changes, and always restarts `tn-node` (a second or two
 without the node; the engine keeps running).
 
 The engine starts empty: no exchange accounts and no strategies. Add accounts from the
@@ -210,6 +221,8 @@ sudo systemctl reset-failed tn-engine && sudo systemctl start tn-engine
 
 ```bash
 systemctl status tn-engine tn-node       # both should be "active (running)"
+sudo curl --unix-socket /run/tn-node/door.sock http://localhost/status   # the socket tailscale serve uses
+sudo nft list table inet tn_node         # the engine firewall
 journalctl -u tn-engine -f               # engine logs
 journalctl -u tn-node -f                 # gatekeeper logs
 tn node status                           # the node's /status, from the machine
@@ -240,6 +253,10 @@ removed. On stop, the engine cancels its open orders (it has up to 75 seconds). 
 version cannot be installed (for example, it does not exist), the script stops with an
 error and the old engine keeps running untouched.
 
+If an update stops partway (for example on the MagicDNS or HTTPS check), the Terminal can
+get `401` until you run the installer again: from 0.2.1 the owner login only counts on
+`tn-node`'s socket, and `tailscale serve` is moved to it in the last step.
+
 ## Uninstall
 
 ```bash
@@ -250,6 +267,10 @@ tn node uninstall --purge   # also deletes the engine config, secrets and databa
 Like `tn node install`, it runs as root through `sudo`. (The `tn` you installed with uv or
 pipx stays: `uv tool uninstall tribulnation-node`.)
 
+It turns off `tailscale serve` on port 443 only if it points at the node (the door socket,
+or an older install's `127.0.0.1:8795`), and removes the engine firewall (the `inet tn_node`
+table and `tn-firewall`) with or without `--purge`; no other nftables table is touched.
+
 Tailscale stays installed. To remove the machine from your tailnet too:
 `sudo tailscale logout && sudo apt-get remove -y tailscale`.
 
@@ -257,7 +278,7 @@ Tailscale stays installed. To remove the machine from your tailnet too:
 
 | Path                               | What                                       |
 |------------------------------------|--------------------------------------------|
-| `/var/lib/tn-engine/engine.toml`   | Engine config (yours to edit; not overwritten) |
+| `/var/lib/tn-engine/engine.toml`   | Engine config (yours to edit; not overwritten, except that an old `[daemon]` port 3121 is moved to 312) |
 | `/etc/tn-engine/credentials.env`   | Engine secrets, root:tn-engine, mode 640 (`EnvironmentFile=` of `tn-engine.service`) |
 | `/var/lib/tn-engine/.env`          | Empty (older nodes kept secrets here; moved to `credentials.env`) |
 | `/var/lib/tn-engine/engine.db`     | Engine state and logs                      |
@@ -265,7 +286,9 @@ Tailscale stays installed. To remove the machine from your tailnet too:
 | `/var/lib/tn-engine/.cache/`       | Cache files of the engine and its libraries |
 | `/var/lib/tn-node/tokens.json`     | API tokens, hashed (tn-node only, mode 600) |
 | `/etc/tn-node/node.toml`           | `tn-node` config, no secrets (rewritten by the installer) |
-| `/etc/systemd/system/tn-*`         | The systemd units (`tn-engine`, `tn-node`, `tn-ctl.service`, `tn-ctl.path`) |
+| `/etc/tn-node/nft/tn-node.nft`     | The engine firewall, table `inet tn_node` (rewritten by the installer; loaded by `tn-firewall`) |
+| `/run/tn-node/door.sock`           | `tn-node`'s door socket for `tailscale serve` (tn-node only, mode 600, in a 700 folder) |
+| `/etc/systemd/system/tn-*`         | The systemd units (`tn-firewall`, `tn-engine`, `tn-node`, `tn-ctl.service`, `tn-ctl.path`) |
 | `/opt/tn/`                         | uv, Python, the engine and `tn-node`       |
 | `/var/log/tn-install.log`          | Full output of every installer run, root only |
 
