@@ -15,14 +15,18 @@ DEFAULT_ORIGINS = ('https://app.tribulnation.com',)
 class Config:
   host: str = '127.0.0.1'
   port: int = 8795
-  engine_url: str = 'http://127.0.0.1:3121'
+  engine_url: str = 'http://127.0.0.1:312'
   engine_version: str | None = None
   """Written by install.sh; shown in /status."""
+  door_socket: str | None = None
+  """The unix socket `tailscale serve` proxies to (``/run/tn-node/door.sock``, written by
+  install.sh). Only requests that come in on it may be the owner by ``Tailscale-User-Login``;
+  on ``host:port`` only tokens work. Unset: no door socket, no browser owner."""
   allowed_origins: tuple[str, ...] = DEFAULT_ORIGINS
   owner_login: str | None = None
   """The Tailscale login of the node's owner (e.g. ``you@example.com``). A browser request
-  is the owner's only when it comes from an allowed Origin *and* `tailscale serve` says it
-  is from this login (``Tailscale-User-Login``). Written by install.sh: the login that
+  is the owner's only when it comes in on the door socket from an allowed Origin *and*
+  `tailscale serve` says it is from this login (``Tailscale-User-Login``). Written by install.sh: the login that
   approved the machine, or ``--owner-login``. Unset: no browser owner, tokens only."""
   tailscale_socket: str = '/var/run/tailscale/tailscaled.sock'
   tailscale_dns_name: str | None = None

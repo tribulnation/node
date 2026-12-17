@@ -3,6 +3,7 @@ import json
 
 import httpx
 import pytest
+from door_fakes import PEER_IP, serve_app
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -10,12 +11,15 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from tribulnation.node.app import create_app
 from tribulnation.node.config import Config
 
 ALLOWED = 'https://app.tribulnation.com'
 OWNER_LOGIN = 'owner@example.com'
-OWNER_HEADERS = {'origin': ALLOWED, 'tailscale-user-login': OWNER_LOGIN}
+OWNER_HEADERS = {
+  'origin': ALLOWED,
+  'tailscale-user-login': OWNER_LOGIN,
+  'x-forwarded-for': PEER_IP,
+}
 """The owner's browser through `tailscale serve`: an allowed Origin and the owner's login."""
 
 
@@ -61,7 +65,7 @@ def client(engine, tmp_path):
     tailscale_socket='/nonexistent',
     tokens_path=str(tmp_path / 'tokens.json'),
   )
-  app = create_app(cfg, transport=httpx.ASGITransport(app=engine.app))
+  app = serve_app(cfg, transport=httpx.ASGITransport(app=engine.app))
   with TestClient(app, headers=OWNER_HEADERS) as c:
     yield c
 
@@ -79,7 +83,7 @@ def test_status(client):
 
 
 def test_status_engine_down():
-  app = create_app(Config(engine_url='http://127.0.0.1:9', tailscale_socket='/x'))
+  app = serve_app(Config(engine_url='http://127.0.0.1:9', tailscale_socket='/x'))
   with TestClient(app) as c:
     data = c.get('/status').json()
   assert data['engine']['healthy'] is False
@@ -95,6 +99,8 @@ class FakeTailscaled:
 
     self.path = path
     self.dns: str | None = None
+    self.ips: list[str] = ['100.64.0.1', 'fd7a:115c:a1e0::1']
+    self.asked = 0
     fake = self
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -105,13 +111,14 @@ class FakeTailscaled:
         pass
 
       def do_GET(self) -> None:
-        if fake.dns is None:  # not logged in yet: tailscaled has no Self.DNSName
+        fake.asked += 1
+        if fake.dns is None:  # not logged in yet: no Self.DNSName, no Tailscale IPs
           body = json.dumps({'BackendState': 'NeedsLogin', 'Self': {'DNSName': ''}})
         else:
           body = json.dumps(
             {
               'BackendState': 'Running',
-              'Self': {'DNSName': fake.dns + '.'},
+              'Self': {'DNSName': fake.dns + '.', 'TailscaleIPs': fake.ips},
             }
           )
         self.send_response(200)
@@ -140,7 +147,7 @@ def tailscaled(tmp_path):
 
 def test_status_dns_name_from_tailscaled(tailscaled):
   tailscaled.dns = 'tn-node.example.ts.net'
-  app = create_app(
+  app = serve_app(
     Config(engine_url='http://127.0.0.1:9', tailscale_socket=tailscaled.path)
   )
   with TestClient(app) as c:
@@ -154,7 +161,7 @@ def test_status_dns_name_not_stuck_on_a_miss(tailscaled, monkeypatch):
   from tribulnation.node import app as app_mod
 
   monkeypatch.setattr(app_mod._TailscaleName, 'TTL_MISS', 0.0)
-  app = create_app(
+  app = serve_app(
     Config(engine_url='http://127.0.0.1:9', tailscale_socket=tailscaled.path)
   )
   with TestClient(app) as c:
@@ -172,7 +179,7 @@ def test_status_dns_name_fallback_from_config(tailscaled):
     tailscale_socket='/nonexistent',
     tailscale_dns_name='tn-node.example.ts.net.',
   )
-  with TestClient(create_app(cfg)) as c:
+  with TestClient(serve_app(cfg)) as c:
     assert c.get('/status').json()['tailscale'] == {
       'dns_name': 'tn-node.example.ts.net'
     }
@@ -183,7 +190,7 @@ def test_status_dns_name_fallback_from_config(tailscaled):
     tailscale_socket=tailscaled.path,
     tailscale_dns_name='tn-node.example.ts.net',
   )
-  with TestClient(create_app(cfg)) as c:
+  with TestClient(serve_app(cfg)) as c:
     assert c.get('/status').json()['tailscale'] == {
       'dns_name': 'renamed.example.ts.net'
     }
@@ -396,7 +403,7 @@ def test_websocket_forwarded():
     urls.append(url)
     return upstream
 
-  app = create_app(
+  app = serve_app(
     Config(tailscale_socket='/x', owner_login=OWNER_LOGIN), ws_connect=connect
   )
   with (
@@ -409,14 +416,14 @@ def test_websocket_forwarded():
     with pytest.raises(WebSocketDisconnect):
       ws.receive_text()
   assert upstream.sent == ['ping']
-  assert urls == ['ws://127.0.0.1:3121/api/ws?streams=a&actor=tn-node']
+  assert urls == ['ws://127.0.0.1:312/api/ws?streams=a&actor=tn-node']
 
 
 def test_websocket_foreign_origin():
   async def connect(url):
     raise AssertionError('must not connect')
 
-  app = create_app(Config(tailscale_socket='/x'), ws_connect=connect)
+  app = serve_app(Config(tailscale_socket='/x'), ws_connect=connect)
   with (
     TestClient(app) as c,
     pytest.raises(WebSocketDisconnect),
