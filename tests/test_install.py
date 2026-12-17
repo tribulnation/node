@@ -236,3 +236,7 @@ def test_node_comes_from_pypi_at_the_package_version_unless_a_checkout_is_given(
   assert 'NODE_INDEX_URL="${TN_NODE_INDEX_URL:-}"' in text
   assert '[[ -z "$NODE_INDEX_URL" ]] || node_args=(--index' in text
 
+
+def test_engine_is_installed_with_its_strategies_extra():
+  text = INSTALL.read_text()
+  assert 'engine_reqs=("tribulnation-engine[strategies]==$ENGINE_VERSION"' in text

@@ -13,12 +13,13 @@ set -euo pipefail
 # It installs tn-node $NODE_VERSION from PyPI into /opt/tn/node (keep NODE_VERSION equal to the
 # package version), or, with --node-source DIR, from a checkout (for contributors).
 NODE_VERSION="0.2.0"
-ENGINE_VERSION="0.13.0"
+ENGINE_VERSION="0.14.1"
 PYTHON_VERSION="3.12.15"
 # Exchange connectors installed next to the engine, pinned like the engine itself. The
 # engine package brings Hyperliquid and dYdX; the node also manages Aster, Lighter and
 # EVEDEX accounts (tribulnation-sdk extras aster, lighter, evedex). Resolved against
-# tribulnation-engine 0.13.0; change them together with ENGINE_VERSION.
+# tribulnation-engine 0.14.1; change them together with ENGINE_VERSION. The engine is
+# installed with its [strategies] extra (tribulnation-strategies).
 CONNECTORS=(
   "tribulnation-sdk[aster,lighter,evedex,hyperliquid,dydx]==4.6.1"
   "tribulnation-hyperliquid==0.23.0"
@@ -230,7 +231,7 @@ run "downloading and installing Python $PYTHON_VERSION…" "$UV" python install 
 step "Installing the engine (tribulnation-engine $ENGINE_VERSION)"
 # One folder per engine version and connector set: a changed pin installs next to the
 # running engine and switches over, so a failed install leaves the running one alone.
-engine_reqs=("tribulnation-engine==$ENGINE_VERSION" "${CONNECTORS[@]}")
+engine_reqs=("tribulnation-engine[strategies]==$ENGINE_VERSION" "${CONNECTORS[@]}")
 reqs_id="$(printf '%s\n' "${engine_reqs[@]}" | sha256sum | cut -c1-8)"
 engine_venv="$OPT/engine-$ENGINE_VERSION-$reqs_id"
 install_engine() {
